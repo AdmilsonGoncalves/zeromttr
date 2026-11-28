@@ -74,16 +74,18 @@ describe('WarRoomNoticesComponent (TestBed)', () => {
 
     // Callbacks from Turnstile propagate through Output
     capturedOptions?.callback?.('cf-token-valid');
-    // Invisible challenge: modal stays hidden until Cloudflare requests user interaction
+    // Invisible challenge: modal stays offscreen (never display:none, which triggers Turnstile 600010)
     const modalRoot = (): HTMLElement | null =>
       fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement | null;
-    expect(modalRoot()?.className).toContain('hidden');
+    expect(modalRoot()?.className).toContain('pointer-events-none');
+    expect(modalRoot()?.className).toContain('opacity-0');
+    expect(modalRoot()?.className).not.toContain('hidden');
     capturedOptions?.['before-interactive-callback']?.();
     fixture.detectChanges();
-    expect(modalRoot()?.className).toContain('fixed');
+    expect(modalRoot()?.className).toContain('inset-0');
     capturedOptions?.['after-interactive-callback']?.();
     fixture.detectChanges();
-    expect(modalRoot()?.className).toContain('hidden');
+    expect(modalRoot()?.className).toContain('pointer-events-none');
 
     // Once the server confirms the human session, the challenge UI is removed entirely
     fixture.componentRef.setInput('turnstileVerified', true);
@@ -220,7 +222,8 @@ describe('WarRoomNoticesComponent (TestBed)', () => {
       fixture.componentRef.setInput('turnstileSiteKey', '0x4AAAAAA');
       fixture.detectChanges();
       TestBed.tick();
-      expect(modalRoot()?.className).toContain('hidden');
+      expect(modalRoot()?.className).toContain('pointer-events-none');
+      expect(modalRoot()?.className).not.toContain('hidden');
       expect(document.activeElement).toBe(previouslyFocused);
 
       // A failed challenge must surface the modal with a retry action instead of a silent lock
@@ -236,7 +239,8 @@ describe('WarRoomNoticesComponent (TestBed)', () => {
       fixture.detectChanges();
       TestBed.tick();
       expect(resetSpy).toHaveBeenCalledWith('widget-challenge');
-      expect(modalRoot()?.className).toContain('hidden');
+      expect(modalRoot()?.className).toContain('pointer-events-none');
+      expect(modalRoot()?.className).not.toContain('hidden');
       expect(document.activeElement).toBe(previouslyFocused);
     } finally {
       previouslyFocused.remove();

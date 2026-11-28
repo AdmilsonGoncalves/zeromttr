@@ -3,8 +3,9 @@
     [class]="
       turnstileModalOpenSignal()
         ? 'fixed inset-0 z-[1100] flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4'
-        : 'hidden'
+        : 'fixed -left-[9999px] top-0 opacity-0 pointer-events-none'
     "
+    [attr.aria-hidden]="turnstileModalOpenSignal() ? null : 'true'"
     role="dialog"
     aria-modal="true"
     aria-labelledby="turnstile-modal-title"
