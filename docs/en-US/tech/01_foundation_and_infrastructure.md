@@ -533,7 +533,7 @@ server {
 
 - **Domain-free public origin:** `index.html` uses the `__ZEROMTTR_PUBLIC_ORIGIN__` placeholder in `canonical`, `og:url`, `og:image` and `twitter:image`. Nginx replaces it (`sub_filter_once off`) with `$zeromttr_public_scheme://$http_host`, where the scheme comes from `X-Forwarded-Proto` (the edge proxy — Traefik — **must** send it as `https`; without it URLs fall back to `http://`).
 - **`/robots.txt` and `/sitemap.xml`:** answered by Nginx itself from the request host (never the SPA fallback); robots only disallows `/api/`.
-- **`/decision/:id`:** gets `X-Robots-Tag: noindex, nofollow` through a `map $request_uri` applied in `location = /index.html` (the header survives the `try_files ... /index.html` fallback). The route is **not** disallowed in robots, otherwise crawlers would never see the `noindex`.
+- **`/decision/:id`:** gets `X-Robots-Tag: noindex, nofollow` from a `location ^~ /decision/` that serves `index.html` in place (no internal redirect). Because `location` matching uses the normalized path, encoded variants (`/%64ecision/...`) are covered too. The `sub_filter` directives live at `server` level, so every route serving `index.html` gets them. The route is **not** disallowed in robots, otherwise crawlers would never see the `noindex`.
 - **Manual host:** `ZEROMTTR_DOCS_DOMAIN` (default `docs.<ZEROMTTR_DOMAIN>`) sets the Traefik route and the dashboard link. The reference deployment uses `docs-zeromttr.agjworks.com` because Cloudflare's free Universal SSL does not cover second-level subdomains. The manual's own URLs (canonical, hreflang, sitemaps, `robots.txt`, `og:image`) are fixed at **build** time of the `apps/docs` image via `--build-arg ZEROMTTR_DOCS_URL=https://<manual host>`.
 
 ---

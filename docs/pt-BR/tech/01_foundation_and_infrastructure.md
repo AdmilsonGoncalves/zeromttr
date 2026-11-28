@@ -532,7 +532,7 @@ server {
 
 - **Origem pública sem domínio fixo:** o `index.html` usa o placeholder `__ZEROMTTR_PUBLIC_ORIGIN__` em `canonical`, `og:url`, `og:image` e `twitter:image`. O Nginx o substitui (`sub_filter_once off`) por `$zeromttr_public_scheme://$http_host`, em que o esquema vem de `X-Forwarded-Proto` (o proxy de borda — Traefik — **deve** enviá-lo como `https`; sem ele as URLs saem com `http://`).
 - **`/robots.txt` e `/sitemap.xml`:** respondidos pelo próprio Nginx a partir do host da requisição (nunca o fallback da SPA); o robots bloqueia apenas `/api/`.
-- **`/decision/:id`:** recebe `X-Robots-Tag: noindex, nofollow` via `map $request_uri` aplicado em `location = /index.html` (o header sobrevive ao fallback `try_files ... /index.html`). A rota **não** entra no `Disallow` do robots, senão o crawler nunca veria o `noindex`.
+- **`/decision/:id`:** recebe `X-Robots-Tag: noindex, nofollow` numa `location ^~ /decision/` que serve o `index.html` no próprio contexto (sem redirect interno). Como o casamento de `location` usa o caminho normalizado, variantes codificadas (`/%64ecision/...`) também ficam cobertas. Os `sub_filter` ficam no nível do `server`, valendo para todas as rotas que servem o `index.html`. A rota **não** entra no `Disallow` do robots, senão o crawler nunca veria o `noindex`.
 - **Host do manual:** `ZEROMTTR_DOCS_DOMAIN` (padrão `docs.<ZEROMTTR_DOMAIN>`) define a rota do Traefik e o link do dashboard. A implantação de referência usa `docs-zeromttr.agjworks.com`, pois o Universal SSL gratuito da Cloudflare não cobre subdomínios de 2º nível. As URLs internas do manual (canonical, hreflang, sitemaps, `robots.txt`, `og:image`) são fixadas no **build** da imagem `apps/docs` via `--build-arg ZEROMTTR_DOCS_URL=https://<host do manual>`.
 
 ---

@@ -4,17 +4,16 @@ map $http_x_forwarded_proto $zeromttr_public_scheme {
     https https;
 }
 
-# Signed decision pages (opened from the e-mail link) must never be indexed
-map $request_uri $zeromttr_robots_tag {
-    ~^/decision/ "noindex, nofollow";
-    default "";
-}
-
 server {
     listen 80;
     server_name _;
     root /usr/share/nginx/html;
     index index.html;
+
+    # Runtime placeholders in index.html (text/html only), resolved for every location that serves it
+    sub_filter '__ZEROMTTR_DOCS_DOMAIN__' '${ZEROMTTR_DOCS_DOMAIN}';
+    sub_filter '__ZEROMTTR_PUBLIC_ORIGIN__' '$zeromttr_public_scheme://$http_host';
+    sub_filter_once off;
 
     resolver 127.0.0.11 valid=10s ipv6=off;
 
@@ -52,11 +51,16 @@ server {
     }
 
     location = /index.html {
-        sub_filter '__ZEROMTTR_DOCS_DOMAIN__' '${ZEROMTTR_DOCS_DOMAIN}';
-        sub_filter '__ZEROMTTR_PUBLIC_ORIGIN__' '$zeromttr_public_scheme://$http_host';
-        sub_filter_once off;
         add_header Cache-Control "no-cache" always;
-        add_header X-Robots-Tag $zeromttr_robots_tag always;
+    }
+
+    # Signed decision pages (opened from the e-mail link) are never indexed. Location matching uses the
+    # normalized path, so encoded variants such as /%64ecision/... are covered, and index.html is served in
+    # place (no internal redirect), so the header cannot be dropped.
+    location ^~ /decision/ {
+        add_header Cache-Control "no-cache" always;
+        add_header X-Robots-Tag "noindex, nofollow" always;
+        try_files /index.html =404;
     }
 
     # Domain-agnostic robots.txt / sitemap.xml (never the SPA fallback); /decision/ stays crawlable so its

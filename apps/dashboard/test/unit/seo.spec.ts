@@ -48,14 +48,17 @@ describe('dashboard SEO & social metadata', () => {
     expect(nginx).not.toMatch(/\$zeromttr_public_scheme:\/\/\$host\b/);
   });
 
-  it('should_mark_signed_decision_pages_as_noindex_even_after_the_spa_index_fallback', () => {
+  it('should_mark_signed_decision_pages_noindex_by_normalized_path_without_relying_on_the_spa_fallback', () => {
     const nginx = read('nginx.conf.template');
+    // Location matching uses the normalized path, so /%64ecision/... is covered too; index.html is served in
+    // place (no internal redirect), so the header is never dropped
     expect(nginx).toMatch(
-      /map \$request_uri \$zeromttr_robots_tag \{\s+~\^\/decision\/ "noindex, nofollow";\s+default "";/
+      /location \^~ \/decision\/ \{[\s\S]*?add_header X-Robots-Tag "noindex, nofollow" always;[\s\S]*?try_files \/index\.html =404;/
     );
-    const indexLocation = /location = \/index\.html \{([\s\S]*?)\n {4}\}/.exec(nginx)?.[1] ?? '';
-    expect(indexLocation).toContain('add_header X-Robots-Tag $zeromttr_robots_tag always;');
-    // /decision/:id only reaches that location through the SPA fallback to /index.html
-    expect(nginx).toMatch(/location \/ \{\s+try_files \$uri \$uri\/ \/index\.html;/);
+    expect(nginx).not.toContain('map $request_uri $zeromttr_robots_tag');
+    // Placeholders are resolved at server level so the decision location gets them as well
+    const serverPreamble = nginx.slice(nginx.indexOf('server {'), nginx.search(/^\s+location /m));
+    expect(serverPreamble).toContain("sub_filter '__ZEROMTTR_PUBLIC_ORIGIN__'");
+    expect(serverPreamble).toContain("sub_filter '__ZEROMTTR_DOCS_DOMAIN__'");
   });
 });
