@@ -255,7 +255,7 @@ describe('Public Live Demo, IP Rate Limiting & Cloudflare Turnstile Gate', () =>
     const setCookie = ([] as string[]).concat(first.headers['set-cookie'] ?? []);
     expect(setCookie).toHaveLength(1);
     expect(setCookie[0]).toMatch(
-      /^zeromttr_human=\d+\.[0-9a-f]{64}; Path=\/; Max-Age=1800; HttpOnly/
+      /^zeromttr_human=\d+\.\d+\.[0-9a-f]{64}; Path=\/; Max-Age=1800; HttpOnly/
     );
     expect(setCookie[0]).toContain('SameSite=Lax');
     expect(first.headers['x-human-session-expires-in']).toBe('1800');
@@ -284,14 +284,20 @@ describe('Public Live Demo, IP Rate Limiting & Cloudflare Turnstile Gate', () =>
     const forged = await request(app)
       .post('/api/demo/reset')
       .set('Authorization', `Bearer ${DASHBOARD_TOKEN}`)
-      .set('Cookie', `zeromttr_human=${Math.floor(Date.now() / 1000) + 3600}.${'0'.repeat(64)}`);
+      .set(
+        'Cookie',
+        `zeromttr_human=${Math.floor(Date.now() / 1000)}.${Math.floor(Date.now() / 1000) + 3600}.${'0'.repeat(64)}`
+      );
     expect(forged.status).toBe(HTTP_STATUS.FORBIDDEN);
     expect(forged.body.code).toBe('TURNSTILE_REQUIRED');
 
     const forgedConfig = await request(app)
       .get('/api/demo/config')
       .set('Authorization', `Bearer ${DASHBOARD_TOKEN}`)
-      .set('Cookie', `zeromttr_human=${Math.floor(Date.now() / 1000) + 3600}.${'0'.repeat(64)}`);
+      .set(
+        'Cookie',
+        `zeromttr_human=${Math.floor(Date.now() / 1000)}.${Math.floor(Date.now() / 1000) + 3600}.${'0'.repeat(64)}`
+      );
     expect(forgedConfig.body.humanVerified).toBe(false);
   });
 
@@ -299,8 +305,13 @@ describe('Public Live Demo, IP Rate Limiting & Cloudflare Turnstile Gate', () =>
     const secret = '0x4AAAAAAATestSecretKey';
     const clientIp = '203.0.113.9';
     const sessionKey = createHmac('sha256', secret).update('zeromttr-human-session').digest();
-    const signCookie = (exp: number, key: Buffer | string = sessionKey, ip = clientIp): string =>
-      `zeromttr_human=${exp}.${createHmac('sha256', key).update(`v1.${exp}.${ip}`).digest('hex')}`;
+    const signCookie = (
+      iat: number,
+      exp: number,
+      key: Buffer | string = sessionKey,
+      ip = clientIp
+    ): string =>
+      `zeromttr_human=${iat}.${exp}.${createHmac('sha256', key).update(`v2.${iat}.${exp}.${ip}`).digest('hex')}`;
     const app = buildTestApp({
       publicLiveDemo: true,
       turnstileSiteKey: '0x4AAAAAAATestSiteKey',
@@ -315,17 +326,34 @@ describe('Public Live Demo, IP Rate Limiting & Cloudflare Turnstile Gate', () =>
         .set('Cookie', cookie);
     const nowSeconds = Math.floor(Date.now() / 1000);
 
-    const valid = await resetWithCookie(signCookie(nowSeconds + 300));
+    const valid = await resetWithCookie(signCookie(nowSeconds - 300, nowSeconds + 300));
     expect(valid.status).toBe(HTTP_STATUS.ACCEPTED);
     const expiresIn = Number(valid.headers['x-human-session-expires-in']);
     expect(expiresIn).toBeGreaterThan(290);
     expect(expiresIn).toBeLessThanOrEqual(300);
 
+    // Issued under a longer lifetime (1800 s) just before it was lowered to 600 s: shortened, not rejected
+    const shortened = await resetWithCookie(signCookie(nowSeconds, nowSeconds + 1800));
+    expect(shortened.status).toBe(HTTP_STATUS.ACCEPTED);
+    expect(Number(shortened.headers['x-human-session-expires-in'])).toBeLessThanOrEqual(600);
+
     const rejectedCookies: Array<[string, string, string]> = [
-      ['expired', signCookie(nowSeconds - 1), clientIp],
-      ['signed_with_raw_turnstile_secret', signCookie(nowSeconds + 300, secret), clientIp],
-      ['replayed_from_another_ip', signCookie(nowSeconds + 300), '198.51.100.7'],
-      ['outliving_reduced_session_lifetime', signCookie(nowSeconds + 1800), clientIp]
+      ['expired', signCookie(nowSeconds - 600, nowSeconds - 1), clientIp],
+      [
+        'signed_with_raw_turnstile_secret',
+        signCookie(nowSeconds, nowSeconds + 300, secret),
+        clientIp
+      ],
+      ['replayed_from_another_ip', signCookie(nowSeconds, nowSeconds + 300), '198.51.100.7'],
+      // Issued 1500 s ago under 1800 s: older than the reduced 600 s lifetime, so it never revives
+      // even though only 300 s remain until its original expiration
+      [
+        'revived_after_reduced_session_lifetime',
+        signCookie(nowSeconds - 1500, nowSeconds + 300),
+        clientIp
+      ],
+      ['issued_in_the_future', signCookie(nowSeconds + 120, nowSeconds + 420), clientIp],
+      ['legacy_v1_format', `zeromttr_human=${nowSeconds + 300}.${'0'.repeat(64)}`, clientIp]
     ];
     for (const [label, cookie, ip] of rejectedCookies) {
       const res = await resetWithCookie(cookie, ip);

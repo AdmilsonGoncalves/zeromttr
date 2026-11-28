@@ -8,7 +8,7 @@ import { extractClientIp } from './rate-limit.js';
 const DEFAULT_TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const TURNSTILE_TIMEOUT_MS = 5000;
 const HUMAN_SESSION_COOKIE = 'zeromttr_human';
-const HUMAN_SESSION_VERSION = 'v1';
+const HUMAN_SESSION_VERSION = 'v2';
 const HUMAN_SESSION_KEY_LABEL = 'zeromttr-human-session';
 export const DEFAULT_HUMAN_SESSION_SECONDS = 1800;
 /** Response header carrying the remaining lifetime (s) of the active human-verification session. */
@@ -36,12 +36,18 @@ export function resolveHumanSessionSeconds(value?: number): number {
 
 /**
  * Signs the session with a key derived from the Turnstile secret (domain separation, so the raw
- * secret shared with Cloudflare is never used directly) and binds it to the client IP.
+ * secret shared with Cloudflare is never used directly) and binds it to the issuance time, the original
+ * expiration and the client IP.
  */
-function signHumanSession(secretKey: string, expiresAtSeconds: number, clientIp: string): string {
+function signHumanSession(
+  secretKey: string,
+  issuedAtSeconds: number,
+  expiresAtSeconds: number,
+  clientIp: string
+): string {
   const sessionKey = createHmac('sha256', secretKey).update(HUMAN_SESSION_KEY_LABEL).digest();
   return createHmac('sha256', sessionKey)
-    .update(`${HUMAN_SESSION_VERSION}.${expiresAtSeconds}.${clientIp}`)
+    .update(`${HUMAN_SESSION_VERSION}.${issuedAtSeconds}.${expiresAtSeconds}.${clientIp}`)
     .digest('hex');
 }
 
@@ -61,8 +67,10 @@ function readCookie(req: Request, name: string): string | null {
 
 /**
  * Returns the remaining lifetime (s) of a valid signed human-verification session cookie, or `null`
- * when it is missing, forged, expired, bound to another client IP, or outlives `maxSessionSeconds`
- * (so lowering `TURNSTILE_SESSION_SECONDS` also shortens cookies issued before the change).
+ * when it is missing, forged, expired, bound to another client IP, issued in the future, or older than
+ * `maxSessionSeconds`. The age is measured from the signed issuance time, so lowering
+ * `TURNSTILE_SESSION_SECONDS` shortens cookies issued before the change and a rejected cookie never
+ * becomes valid again later.
  */
 export function resolveHumanSessionRemainingSeconds(
   req: Request,
@@ -77,21 +85,30 @@ export function resolveHumanSessionRemainingSeconds(
   if (!raw) {
     return null;
   }
-  const [expRaw, signature] = raw.split('.');
+  const [issuedRaw, expRaw, signature, ...rest] = raw.split('.');
+  const issuedAt = Number(issuedRaw);
   const expiresAt = Number(expRaw);
-  if (!Number.isInteger(expiresAt) || !isNonEmptyString(signature)) {
+  if (
+    rest.length > 0 ||
+    !Number.isInteger(issuedAt) ||
+    !Number.isInteger(expiresAt) ||
+    !isNonEmptyString(signature)
+  ) {
     return null;
   }
   const nowSeconds = now() / 1000;
-  if (expiresAt <= nowSeconds || expiresAt > Math.floor(nowSeconds) + maxSessionSeconds) {
+  const validUntil = Math.min(expiresAt, issuedAt + maxSessionSeconds);
+  if (issuedAt > Math.ceil(nowSeconds) || validUntil <= nowSeconds) {
     return null;
   }
-  const expected = Buffer.from(signHumanSession(secretKey, expiresAt, extractClientIp(req)));
+  const expected = Buffer.from(
+    signHumanSession(secretKey, issuedAt, expiresAt, extractClientIp(req))
+  );
   const provided = Buffer.from(signature);
   if (expected.length !== provided.length || !timingSafeEqual(expected, provided)) {
     return null;
   }
-  return Math.max(1, Math.floor(expiresAt - nowSeconds));
+  return Math.max(1, Math.floor(validUntil - nowSeconds));
 }
 
 /**
@@ -113,8 +130,9 @@ function issueHumanSessionCookie(
   sessionSeconds: number,
   now: () => number
 ): void {
-  const expiresAt = Math.floor(now() / 1000) + sessionSeconds;
-  const value = `${expiresAt}.${signHumanSession(secretKey, expiresAt, extractClientIp(req))}`;
+  const issuedAt = Math.floor(now() / 1000);
+  const expiresAt = issuedAt + sessionSeconds;
+  const value = `${issuedAt}.${expiresAt}.${signHumanSession(secretKey, issuedAt, expiresAt, extractClientIp(req))}`;
   const forwardedProto = req.headers['x-forwarded-proto'];
   const isSecure =
     req.secure || (isString(forwardedProto) && forwardedProto.split(',')[0]?.trim() === 'https');
