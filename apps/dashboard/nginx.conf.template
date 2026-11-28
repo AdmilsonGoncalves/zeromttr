@@ -53,21 +53,20 @@ server {
 
     location = /index.html {
         sub_filter '__ZEROMTTR_DOCS_DOMAIN__' '${ZEROMTTR_DOCS_DOMAIN}';
-        sub_filter '__ZEROMTTR_PUBLIC_ORIGIN__' '$zeromttr_public_scheme://$host';
+        sub_filter '__ZEROMTTR_PUBLIC_ORIGIN__' '$zeromttr_public_scheme://$http_host';
         sub_filter_once off;
         add_header Cache-Control "no-cache" always;
         add_header X-Robots-Tag $zeromttr_robots_tag always;
     }
 
     # Domain-agnostic robots.txt / sitemap.xml (never the SPA fallback); /decision/ stays crawlable so its
-    # X-Robots-Tag noindex is seen
+    # X-Robots-Tag noindex is seen. $http_host keeps a non-default port (e.g. localhost:4200 locally).
     location = /robots.txt {
-        default_type text/plain;
-        return 200 "User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: $zeromttr_public_scheme://$host/sitemap.xml\n";
+        return 200 "User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: $zeromttr_public_scheme://$http_host/sitemap.xml\n";
     }
 
     location = /sitemap.xml {
-        return 200 '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>$zeromttr_public_scheme://$host/</loc></url>\n</urlset>\n';
+        return 200 '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>$zeromttr_public_scheme://$http_host/</loc></url>\n</urlset>\n';
     }
 
     location / {

@@ -3,8 +3,9 @@ import { join } from 'node:path';
 import type { Plugin } from '@docusaurus/types';
 
 /**
- * Builds a permissive robots.txt that advertises the sitemap of every locale, derived from the configured
- * site URL so self-hosted manuals never point crawlers at the reference deployment domain.
+ * Builds a permissive robots.txt that advertises the sitemap of every locale, derived from the build-time site
+ * URL (`ZEROMTTR_DOCS_URL`). The URL is baked into the image at build time, so a self-hosted manual must be
+ * built with its own `--build-arg ZEROMTTR_DOCS_URL=...`; runtime `ZEROMTTR_DOCS_DOMAIN` does not change it.
  */
 export function buildRobotsTxt(
   siteUrl: string,

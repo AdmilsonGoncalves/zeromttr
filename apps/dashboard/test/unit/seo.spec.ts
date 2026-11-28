@@ -29,7 +29,7 @@ describe('dashboard SEO & social metadata', () => {
     const nginx = read('nginx.conf.template');
     expect(nginx).toContain('map $http_x_forwarded_proto $zeromttr_public_scheme {');
     expect(nginx).toContain(
-      "sub_filter '__ZEROMTTR_PUBLIC_ORIGIN__' '$zeromttr_public_scheme://$host';"
+      "sub_filter '__ZEROMTTR_PUBLIC_ORIGIN__' '$zeromttr_public_scheme://$http_host';"
     );
     expect(nginx).toContain('sub_filter_once off;');
     expect(nginx).not.toContain('sub_filter_once on;');
@@ -39,11 +39,13 @@ describe('dashboard SEO & social metadata', () => {
     const nginx = read('nginx.conf.template');
     expect(nginx).toContain('location = /robots.txt {');
     expect(nginx).toContain('Disallow: /api/');
-    expect(nginx).toContain('Sitemap: $zeromttr_public_scheme://$host/sitemap.xml');
+    expect(nginx).toContain('Sitemap: $zeromttr_public_scheme://$http_host/sitemap.xml');
     // Disallowing /decision/ would hide its noindex header from crawlers
     expect(nginx).not.toContain('Disallow: /decision/');
     expect(nginx).toContain('location = /sitemap.xml {');
-    expect(nginx).toContain('<loc>$zeromttr_public_scheme://$host/</loc>');
+    expect(nginx).toContain('<loc>$zeromttr_public_scheme://$http_host/</loc>');
+    // $host drops the port (e.g. localhost:4200 in the local compose); $http_host keeps it
+    expect(nginx).not.toMatch(/\$zeromttr_public_scheme:\/\/\$host\b/);
   });
 
   it('should_mark_signed_decision_pages_as_noindex_even_after_the_spa_index_fallback', () => {
@@ -53,5 +55,7 @@ describe('dashboard SEO & social metadata', () => {
     );
     const indexLocation = /location = \/index\.html \{([\s\S]*?)\n {4}\}/.exec(nginx)?.[1] ?? '';
     expect(indexLocation).toContain('add_header X-Robots-Tag $zeromttr_robots_tag always;');
+    // /decision/:id only reaches that location through the SPA fallback to /index.html
+    expect(nginx).toMatch(/location \/ \{\s+try_files \$uri \$uri\/ \/index\.html;/);
   });
 });
