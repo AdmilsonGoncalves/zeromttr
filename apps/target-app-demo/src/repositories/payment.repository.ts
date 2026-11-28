@@ -28,7 +28,7 @@ export class PaymentRepository {
   private waitingWaiters = 0;
   private pendingCleanups = new Set<() => void>();
 
-  // Pool Configuration (Restored to baseline v2.14.7: max 10)
+  // Pool Configuration (Restored Baseline v2.14.7: max 10)
   private healthyMaxConnections = 10;
   private degradedMaxConnections = 2;
   private acquireTimeoutMs = parseNumber(process.env.DB_ACQUIRE_TIMEOUT_MS, 150);
@@ -168,21 +168,20 @@ export class PaymentRepository {
     try {
       if (isChaos) {
         // --- DEGRADED BEHAVIOR (Release v2.14.8 with CHAOS_ENABLED=true) ---
-        // Reduced pool (max 2) + omission of client.release() when latency or timeout occurs.
         const client = await this.acquireConnection(traceId);
+        try {
+          const delay = chaosManager.getArtificialDelayMs();
+          const effectiveDelay = process.env.NODE_ENV === 'test' ? Math.min(delay, 250) : delay;
+          await new Promise((resolve) => setTimeout(resolve, effectiveDelay));
 
-        // Artificially delay execution under chaos to simulate high concurrency backlog
-        const delay = chaosManager.getArtificialDelayMs();
-        const effectiveDelay = process.env.NODE_ENV === 'test' ? Math.min(delay, 250) : delay;
-        await new Promise((resolve) => setTimeout(resolve, effectiveDelay));
-
-        const payment = await this.executePaymentInsert(client, input);
-
-        telemetry.endSpan(span, { code: SpanStatusCode.OK });
-        return payment;
+          const payment = await this.executePaymentInsert(client, input);
+          telemetry.endSpan(span, { code: SpanStatusCode.OK });
+          return payment;
+        } finally {
+          client.release();
+        }
       } else {
         // --- HEALTHY BASELINE (Restored Release v2.14.7) ---
-        // Knex pool max: 10, strictly releasing connections in try { ... } finally { client.release() }
         const client = await this.acquireConnection(traceId);
         try {
           const payment = await this.executePaymentInsert(client, input);
@@ -198,7 +197,6 @@ export class PaymentRepository {
         message: toErrorMessage(err, 'Failed to create payment')
       });
 
-      // Emit synthetic PII error log matching TECH 03 specification
       const txId = `TX-${Math.floor(1000 + Math.random() * 9000)}`;
       const logBody = `ERROR [api-pagamentos-core] Pool exhausted processing PIX transaction #${txId} for payer CPF ${input.payerCpf} merchant CNPJ ${input.merchantCnpj} pixKey ${input.pixKey} auth ${input.authHeader || 'none'}`;
 
