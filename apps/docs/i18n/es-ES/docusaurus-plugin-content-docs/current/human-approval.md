@@ -1,6 +1,7 @@
 ---
 id: human-approval
 title: Aprobación Humana y Gobernanza
+description: Cómo funciona la aprobación humana en ZeroMTTR, con enlace firmado por HMAC enviado por e-mail y ningún cambio automático en producción.
 slug: /human-approval
 ---
 

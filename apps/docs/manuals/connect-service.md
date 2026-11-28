@@ -1,6 +1,7 @@
 ---
 id: connect-service
 title: Conectando seu Próprio Serviço
+description: Passo a passo para conectar seu próprio serviço ao ZeroMTTR com telemetria OpenTelemetry e repositório no GitHub, sem alterar o núcleo.
 slug: /connect-service
 ---
 

@@ -1,6 +1,7 @@
 ---
 id: architecture
 title: Arquitetura do Sistema
+description: Arquitetura do ZeroMTTR com Clean Architecture, OpenTelemetry, servidor MCP e orquestrador, desacoplada do serviço monitorado.
 slug: /architecture
 ---
 

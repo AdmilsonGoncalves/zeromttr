@@ -1,6 +1,7 @@
 ---
 id: scope-and-limits
 title: Escopo, Limitações e Governança
+description: O que o ZeroMTTR faz automaticamente, o que ele deliberadamente não faz e os limites operacionais da arquitetura atual.
 slug: /scope-and-limits
 ---
 

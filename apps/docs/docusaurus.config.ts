@@ -1,8 +1,9 @@
 import type * as Preset from '@docusaurus/preset-classic';
 import type { Config } from '@docusaurus/types';
 import { themes as prismThemes } from 'prism-react-renderer';
+import robotsTxtPlugin from './src/plugins/robots-txt';
 
-const docsUrl = process.env.ZEROMTTR_DOCS_URL || 'https://docs.zeromttr.agjworks.com';
+const docsUrl = process.env.ZEROMTTR_DOCS_URL || 'https://docs-zeromttr.agjworks.com';
 const dashboardUrl = process.env.PUBLIC_DASHBOARD_URL || 'https://zeromttr.agjworks.com';
 
 const LOCALE_METADATA: Record<string, { title: string; tagline: string }> = {
@@ -43,6 +44,7 @@ const config: Config = {
     }
   },
   themes: ['@docusaurus/theme-mermaid'],
+  plugins: [robotsTxtPlugin],
 
   i18n: {
     defaultLocale: 'pt-BR',
@@ -81,6 +83,7 @@ const config: Config = {
   ],
 
   themeConfig: {
+    image: 'img/og-image.png',
     colorMode: {
       defaultMode: 'dark',
       respectPrefersColorScheme: true

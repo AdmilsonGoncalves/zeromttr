@@ -1,6 +1,7 @@
 ---
 id: demo-modes
 title: Replay vs. Live Mode
+description: Differences between ZeroMTTR Replay and Live modes, and how to trigger, follow and reset an incident simulation.
 slug: /demo-modes
 ---
 

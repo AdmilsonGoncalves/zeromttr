@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import config from '../docusaurus.config.js';
 import sidebars from '../sidebars.js';
+import robotsTxtPlugin, { buildRobotsTxt } from '../src/plugins/robots-txt.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = resolve(HERE, '..');
@@ -101,6 +102,54 @@ describe('ZeroMTTR Docusaurus manual integrity', () => {
         expect(existsSync(fullPath), `Missing i18n file: ${fullPath}`).toBe(true);
         const parsed = JSON.parse(readFileSync(fullPath, 'utf8')) as Record<string, unknown>;
         expect(Object.keys(parsed).length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('should_default_site_url_to_first_level_docs_subdomain_covered_by_universal_ssl', () => {
+    // A second-level host (docs.zeromttr.agjworks.com) has no edge certificate on the Cloudflare free plan
+    // and does not resolve, which would poison canonical, hreflang, og:url and sitemap URLs
+    expect(config.url).toBe(process.env.ZEROMTTR_DOCS_URL || 'https://docs-zeromttr.agjworks.com');
+    const dockerfile = readFileSync(resolve(APP_ROOT, 'Dockerfile'), 'utf8');
+    expect(dockerfile).toContain('ARG ZEROMTTR_DOCS_URL="https://docs-zeromttr.agjworks.com"');
+    expect(dockerfile).not.toContain('docs.zeromttr.agjworks.com');
+  });
+
+  it('should_declare_social_preview_image_present_in_static_assets', () => {
+    const image = (config.themeConfig as { image?: string } | undefined)?.image;
+    expect(image).toBe('img/og-image.png');
+    expect(existsSync(resolve(APP_ROOT, 'static', image ?? ''))).toBe(true);
+  });
+
+  it('should_build_robots_txt_listing_every_locale_sitemap_from_the_configured_site_url', () => {
+    expect(
+      buildRobotsTxt('https://manual.example.test/', ['pt-BR', 'en-US', 'es-ES'], 'pt-BR')
+    ).toBe(
+      [
+        'User-agent: *',
+        'Allow: /',
+        '',
+        'Sitemap: https://manual.example.test/sitemap.xml',
+        'Sitemap: https://manual.example.test/en-US/sitemap.xml',
+        'Sitemap: https://manual.example.test/es-ES/sitemap.xml',
+        ''
+      ].join('\n')
+    );
+    expect(config.plugins).toContain(robotsTxtPlugin);
+  });
+
+  it('should_give_every_manual_a_search_snippet_sized_description_in_all_locales', () => {
+    for (const id of docIds) {
+      const paths = [
+        resolve(APP_ROOT, 'manuals', `${id}.md`),
+        resolve(APP_ROOT, 'i18n/en-US/docusaurus-plugin-content-docs/current', `${id}.md`),
+        resolve(APP_ROOT, 'i18n/es-ES/docusaurus-plugin-content-docs/current', `${id}.md`)
+      ];
+      for (const path of paths) {
+        const frontMatter = /^---\n([\s\S]*?)\n---/.exec(readFileSync(path, 'utf8'))?.[1] ?? '';
+        const description = /^description:\s*(.+)$/m.exec(frontMatter)?.[1]?.trim() ?? '';
+        expect(description.length, `description length in ${path}`).toBeGreaterThanOrEqual(70);
+        expect(description.length, `description length in ${path}`).toBeLessThanOrEqual(160);
       }
     }
   });

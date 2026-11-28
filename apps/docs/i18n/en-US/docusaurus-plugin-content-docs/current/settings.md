@@ -1,6 +1,7 @@
 ---
 id: settings
 title: Live Runtime Settings
+description: Tune ZeroMTTR cooldowns, alert suppression, AI models and log level at runtime, without restarting containers.
 slug: /settings
 ---
 

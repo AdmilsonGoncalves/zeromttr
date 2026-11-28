@@ -1,6 +1,7 @@
 ---
 id: human-approval
 title: Human Approval & Governance
+description: How human approval works in ZeroMTTR, with an HMAC-signed email link and no change ever applied to production automatically.
 slug: /human-approval
 ---
 
