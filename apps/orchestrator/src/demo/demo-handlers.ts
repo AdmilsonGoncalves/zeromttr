@@ -157,8 +157,8 @@ async function handleSimulateDecisionError(
  * Exposes runtime demo configuration to the dashboard without requiring image rebuilds.
  */
 export function createDemoConfigHandler(guards: DemoAccessGuards): RequestHandler {
-  return (_req: Request, res: Response): void => {
-    res.status(HTTP_STATUS.OK).json(guards.getRuntimeConfig());
+  return (req: Request, res: Response): void => {
+    res.status(HTTP_STATUS.OK).json(guards.getRuntimeConfig(req));
   };
 }
 

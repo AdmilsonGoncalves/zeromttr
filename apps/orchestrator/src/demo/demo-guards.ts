@@ -4,7 +4,12 @@ import type { TargetCapabilities } from '@zeromttr/contracts';
 import { HTTP_STATUS } from '@zeromttr/utils/http';
 import { TargetHealthStatus } from '../domain/incident-enums.js';
 import { createLiveDemoKeyMiddleware } from '../http/auth.js';
-import { createTurnstileMiddleware, validateTurnstileConfigPair } from '../http/turnstile.js';
+import {
+  createTurnstileMiddleware,
+  resolveHumanSessionRemainingSeconds,
+  resolveHumanSessionSeconds,
+  validateTurnstileConfigPair
+} from '../http/turnstile.js';
 import { DemoErrorCode } from '../http/http-constants.js';
 import type { TargetStatusPort } from '../ports/target-status.port.js';
 
@@ -16,6 +21,11 @@ export interface DemoRuntimeConfig {
   publicLiveDemo: boolean;
   turnstileSiteKey: string | null;
   turnstileRequired: boolean;
+  /** Whether a passed challenge issues a reusable signed session (false when `TURNSTILE_SESSION_SECONDS=0`). */
+  humanSessionEnabled: boolean;
+  humanVerified: boolean;
+  /** Remaining lifetime (s) of the caller's verified session, so the dashboard can re-arm the challenge in time. */
+  humanSessionExpiresIn: number | null;
 }
 
 export interface DemoGuardDependencies {
@@ -26,6 +36,7 @@ export interface DemoGuardDependencies {
   requireDemoKey?: boolean;
   turnstileSiteKey?: string;
   turnstileSecretKey?: string;
+  turnstileSessionSeconds?: number;
   liveDemoMiddleware?: (req: Request, res: Response, next: NextFunction) => void;
   turnstileMiddleware?: RequestHandler;
 }
@@ -33,7 +44,7 @@ export interface DemoGuardDependencies {
 export interface DemoAccessGuards {
   readonly dashboardMiddlewares: RequestHandler[];
   readonly turnstileMiddleware: RequestHandler;
-  getRuntimeConfig(): DemoRuntimeConfig;
+  getRuntimeConfig(req?: Request): DemoRuntimeConfig;
   authorizeLiveDemo(req: Request, res: Response): Promise<boolean>;
   checkCapability(
     capability: TargetCapabilityKey,
@@ -133,6 +144,9 @@ export function createDemoAccessGuards(dependencies: DemoGuardDependencies): Dem
   const turnstileSiteKey = dependencies.turnstileSiteKey?.trim() || null;
   const turnstileSecretKey = dependencies.turnstileSecretKey?.trim() || undefined;
   validateTurnstileConfigPair(turnstileSiteKey, turnstileSecretKey);
+  const turnstileRequired = Boolean(turnstileSiteKey && turnstileSecretKey);
+  const humanSessionSeconds = resolveHumanSessionSeconds(dependencies.turnstileSessionSeconds);
+  const humanSessionEnabled = turnstileRequired && humanSessionSeconds > 0;
 
   const liveDemoAuth =
     dependencies.liveDemoMiddleware ??
@@ -140,7 +154,10 @@ export function createDemoAccessGuards(dependencies: DemoGuardDependencies): Dem
 
   const turnstileMiddleware =
     dependencies.turnstileMiddleware ??
-    createTurnstileMiddleware({ secretKey: turnstileSecretKey });
+    createTurnstileMiddleware({
+      secretKey: turnstileSecretKey,
+      sessionSeconds: humanSessionSeconds
+    });
 
   const dashboardMiddlewares: RequestHandler[] = dependencies.dashboardAuthMiddleware
     ? [dependencies.dashboardAuthMiddleware]
@@ -149,13 +166,27 @@ export function createDemoAccessGuards(dependencies: DemoGuardDependencies): Dem
   return {
     dashboardMiddlewares,
     turnstileMiddleware,
-    getRuntimeConfig: () => ({
-      demoModeEnabled: true,
-      requireDemoKey,
-      publicLiveDemo,
-      turnstileSiteKey,
-      turnstileRequired: Boolean(turnstileSiteKey && turnstileSecretKey)
-    }),
+    getRuntimeConfig: (req?: Request) => {
+      const humanSessionExpiresIn =
+        req !== undefined && humanSessionEnabled
+          ? resolveHumanSessionRemainingSeconds(
+              req,
+              turnstileSecretKey,
+              Date.now,
+              humanSessionSeconds
+            )
+          : null;
+      return {
+        demoModeEnabled: true,
+        requireDemoKey,
+        publicLiveDemo,
+        turnstileSiteKey,
+        turnstileRequired,
+        humanSessionEnabled,
+        humanVerified: humanSessionExpiresIn !== null,
+        humanSessionExpiresIn
+      };
+    },
     authorizeLiveDemo: (req: Request, res: Response) =>
       evaluateAuthMiddleware(liveDemoAuth, req, res),
     checkCapability: async (

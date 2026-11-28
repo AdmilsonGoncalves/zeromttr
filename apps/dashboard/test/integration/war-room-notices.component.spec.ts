@@ -31,6 +31,8 @@ describe('WarRoomNoticesComponent (TestBed)', () => {
           callback?: (token: string) => void;
           'expired-callback'?: () => void;
           'error-callback'?: () => void;
+          'before-interactive-callback'?: () => void;
+          'after-interactive-callback'?: () => void;
         }
       | undefined;
 
@@ -60,7 +62,6 @@ describe('WarRoomNoticesComponent (TestBed)', () => {
 
     // Setting inputs renders #turnstileContainer and triggers the reactive mount effect
     fixture.componentRef.setInput('turnstileSiteKey', '0x4AAAAAA');
-    fixture.componentRef.setInput('simulationLockedByTurnstile', true);
     fixture.detectChanges();
     TestBed.tick();
 
@@ -73,9 +74,33 @@ describe('WarRoomNoticesComponent (TestBed)', () => {
 
     // Callbacks from Turnstile propagate through Output
     capturedOptions?.callback?.('cf-token-valid');
-    fixture.componentRef.setInput('simulationLockedByTurnstile', false);
+    // Invisible challenge: modal stays offscreen (never display:none, which triggers Turnstile 600010)
+    const modalRoot = (): HTMLElement | null =>
+      fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement | null;
+    expect(modalRoot()?.className).toContain('pointer-events-none');
+    expect(modalRoot()?.className).toContain('opacity-0');
+    expect(modalRoot()?.className).not.toContain('hidden');
+    capturedOptions?.['before-interactive-callback']?.();
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain(i18n.t('turnstileVerifiedBadge'));
+    expect(modalRoot()?.className).toContain('inset-0');
+    capturedOptions?.['after-interactive-callback']?.();
+    fixture.detectChanges();
+    expect(modalRoot()?.className).toContain('pointer-events-none');
+
+    // Once the server confirms the human session, the challenge UI is removed entirely
+    fixture.componentRef.setInput('turnstileVerified', true);
+    fixture.detectChanges();
+    TestBed.tick();
+    expect(modalRoot()).toBeNull();
+    expect(fixture.nativeElement.textContent.trim()).toBe('');
+    expect(removeSpy).toHaveBeenCalledWith('widget-123');
+
+    // When the session ends (expiry timer or TURNSTILE_* rejection) a fresh challenge is mounted
+    fixture.componentRef.setInput('turnstileVerified', false);
+    fixture.detectChanges();
+    TestBed.tick();
+    expect(modalRoot()).not.toBeNull();
+    expect(renderSpy).toHaveBeenCalledTimes(2);
 
     capturedOptions?.['expired-callback']?.();
     capturedOptions?.['error-callback']?.();
@@ -171,6 +196,209 @@ describe('WarRoomNoticesComponent (TestBed)', () => {
 
       expect(component.turnstileLoadErrorSignal()).toBe(false);
       expect(renderSpy).toHaveBeenCalledTimes(1);
+
+      fixture.destroy();
+    } finally {
+      appendSpy.mockRestore();
+    }
+  });
+
+  it('should_open_modal_with_retry_and_manage_focus_when_turnstile_challenge_errors', () => {
+    let capturedOptions:
+      { callback?: (token: string) => void; 'error-callback'?: () => void } | undefined;
+    const resetSpy = vi.fn();
+    window.turnstile = {
+      render: vi.fn((_host: HTMLElement, options) => {
+        capturedOptions = options;
+        return 'widget-challenge';
+      }),
+      reset: resetSpy,
+      remove: vi.fn()
+    };
+    const previouslyFocused = document.createElement('button');
+    document.body.appendChild(previouslyFocused);
+    previouslyFocused.focus();
+
+    try {
+      const fixture = createDashboardFixture(WarRoomNoticesComponent, {
+        providers: [{ provide: I18nService, useValue: i18n }]
+      });
+      const modalRoot = (): HTMLElement | null =>
+        fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement | null;
+
+      fixture.componentRef.setInput('turnstileSiteKey', '0x4AAAAAA');
+      fixture.detectChanges();
+      TestBed.tick();
+      expect(modalRoot()?.className).toContain('pointer-events-none');
+      expect(modalRoot()?.className).not.toContain('hidden');
+      expect(document.activeElement).toBe(previouslyFocused);
+
+      // A failed challenge must surface the modal with a retry action instead of a silent lock
+      capturedOptions?.['error-callback']?.();
+      fixture.detectChanges();
+      TestBed.tick();
+      expect(modalRoot()?.className).toContain('fixed');
+      expect(fixture.nativeElement.textContent).toContain(i18n.t('turnstileChallengeFailedNotice'));
+      expect(fixture.nativeElement.textContent).toContain(i18n.t('turnstileRetryBtn'));
+      const dialog = modalRoot()?.firstElementChild as HTMLElement;
+      expect(document.activeElement).toBe(dialog);
+
+      // Tab / Shift+Tab stay inside the open dialog and escaped focus is pulled back
+      const [retryButton, closeButton] = Array.from(
+        dialog.querySelectorAll<HTMLButtonElement>('button')
+      );
+      expect(closeButton?.textContent).toContain(i18n.t('turnstileCloseBtn'));
+      const pressKey = (key: string, shiftKey = false): KeyboardEvent => {
+        const event = new KeyboardEvent('keydown', {
+          key,
+          shiftKey,
+          bubbles: true,
+          cancelable: true
+        });
+        (document.activeElement ?? dialog).dispatchEvent(event);
+        return event;
+      };
+      expect(pressKey('Tab', true).defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(closeButton);
+      expect(pressKey('Tab').defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(retryButton);
+      previouslyFocused.focus();
+      expect(document.activeElement).toBe(dialog);
+
+      // Escape dismisses the modal: the read-only War Room stays usable and a compact notice reopens it
+      const statusNotice = (): HTMLElement | null =>
+        fixture.nativeElement.querySelector('[role="status"]') as HTMLElement | null;
+      expect(statusNotice()).toBeNull();
+      expect(pressKey('Escape').defaultPrevented).toBe(true);
+      fixture.detectChanges();
+      TestBed.tick();
+      expect(modalRoot()?.className).toContain('pointer-events-none');
+      expect(modalRoot()?.hasAttribute('inert')).toBe(true);
+      expect(document.activeElement).toBe(previouslyFocused);
+      expect(statusNotice()?.textContent).toContain(i18n.t('turnstileDismissedNotice'));
+      // Focus outside the dismissed modal is no longer pulled back
+      previouslyFocused.blur();
+      previouslyFocused.focus();
+      expect(document.activeElement).toBe(previouslyFocused);
+
+      (statusNotice()?.querySelector('button') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      TestBed.tick();
+      expect(modalRoot()?.className).toContain('inset-0');
+      expect(modalRoot()?.hasAttribute('inert')).toBe(false);
+      expect(document.activeElement).toBe(dialog);
+      expect(statusNotice()).toBeNull();
+
+      // The Close button dismisses as well
+      closeButton?.click();
+      fixture.detectChanges();
+      TestBed.tick();
+      expect(modalRoot()?.className).toContain('pointer-events-none');
+      expect(statusNotice()).not.toBeNull();
+      fixture.componentInstance.reopenTurnstileModal();
+      fixture.detectChanges();
+      TestBed.tick();
+      expect(document.activeElement).toBe(dialog);
+
+      fixture.componentInstance.retryTurnstileChallenge();
+      fixture.detectChanges();
+      TestBed.tick();
+      expect(resetSpy).toHaveBeenCalledWith('widget-challenge');
+      expect(modalRoot()?.className).toContain('pointer-events-none');
+      expect(modalRoot()?.className).not.toContain('hidden');
+      expect(document.activeElement).toBe(previouslyFocused);
+    } finally {
+      previouslyFocused.remove();
+    }
+  });
+
+  it('should_move_focus_to_reopen_button_when_dismissing_modal_without_a_restorable_focus_target', () => {
+    let capturedOptions: { 'error-callback'?: () => void } | undefined;
+    window.turnstile = {
+      render: vi.fn((_host: HTMLElement, options) => {
+        capturedOptions = options;
+        return 'widget-fallback';
+      }),
+      reset: vi.fn(),
+      remove: vi.fn()
+    };
+    (document.activeElement as HTMLElement | null)?.blur();
+    const fixture = createDashboardFixture(WarRoomNoticesComponent, {
+      providers: [{ provide: I18nService, useValue: i18n }]
+    });
+    fixture.componentRef.setInput('turnstileSiteKey', '0x4AAAAAA');
+    fixture.detectChanges();
+    TestBed.tick();
+    expect(document.activeElement).toBe(document.body);
+
+    capturedOptions?.['error-callback']?.();
+    fixture.detectChanges();
+    TestBed.tick();
+    const dialog = (fixture.nativeElement as HTMLElement).querySelector('[role="dialog"]')
+      ?.firstElementChild as HTMLElement;
+    expect(document.activeElement).toBe(dialog);
+
+    dialog.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    );
+    fixture.detectChanges();
+    TestBed.tick();
+    const reopenButton = (fixture.nativeElement as HTMLElement).querySelector(
+      '[role="status"] button'
+    );
+    expect(reopenButton).not.toBeNull();
+    expect(document.activeElement).toBe(reopenButton);
+
+    fixture.destroy();
+  });
+
+  it('should_render_widget_into_current_host_when_host_is_recreated_while_script_is_loading', () => {
+    const appendedScripts: HTMLScriptElement[] = [];
+    const appendSpy = vi
+      .spyOn(document.head, 'appendChild')
+      .mockImplementation(<T extends Node>(node: T): T => {
+        if (node instanceof HTMLScriptElement && node.id === TURNSTILE_SCRIPT_ID) {
+          appendedScripts.push(node);
+          return node;
+        }
+        return Node.prototype.appendChild.call(document.head, node) as T;
+      });
+
+    try {
+      const fixture = createDashboardFixture(WarRoomNoticesComponent, {
+        providers: [{ provide: I18nService, useValue: i18n }]
+      });
+      const currentHost = (): HTMLElement | null =>
+        (fixture.nativeElement.querySelector('[role="dialog"] .shrink-0') as HTMLElement | null) ??
+        null;
+
+      // Host A appears while the Turnstile script is still loading
+      fixture.componentRef.setInput('turnstileSiteKey', '0x4FFFFFF');
+      fixture.detectChanges();
+      TestBed.tick();
+      const hostA = currentHost();
+      expect(hostA).not.toBeNull();
+
+      // Host disappears (verified session) and comes back (session expired) before the script loads
+      fixture.componentRef.setInput('turnstileVerified', true);
+      fixture.detectChanges();
+      TestBed.tick();
+      expect(currentHost()).toBeNull();
+      fixture.componentRef.setInput('turnstileVerified', false);
+      fixture.detectChanges();
+      TestBed.tick();
+      const hostB = currentHost();
+      expect(hostB).not.toBeNull();
+      expect(hostB).not.toBe(hostA);
+
+      const renderSpy = vi.fn((_host: HTMLElement) => 'widget-current-host');
+      window.turnstile = { render: renderSpy, reset: vi.fn(), remove: vi.fn() };
+      for (const script of appendedScripts) {
+        script.dispatchEvent(new Event('load'));
+      }
+
+      expect(renderSpy).toHaveBeenCalledTimes(1);
+      expect(renderSpy.mock.calls[0]?.[0]).toBe(hostB);
 
       fixture.destroy();
     } finally {

@@ -114,6 +114,9 @@ const ACTIVE_MODE_STORAGE_KEY = 'zeromttr_active_mode';
 const VISUAL_STEP_INTERVAL_MS = 450;
 const MAX_TELEMETRY_HISTORY_POINTS = 45;
 const GRAFANA_ALERT_WAIT_WARNING_SECONDS = 45;
+const HUMAN_SESSION_EXPIRES_IN_HEADER = 'X-Human-Session-Expires-In';
+const HUMAN_SESSION_EXPIRY_MARGIN_SECONDS = 5;
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 /**
  * Signal-based state manager handling SSE incident streaming, polling, demo triggers, and signed decisions.
@@ -128,6 +131,10 @@ export class IncidentService {
   private sseReconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private visualStepTimer: ReturnType<typeof setTimeout> | null = null;
   private demoConfigRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private humanSessionExpiryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Start order of requests that can observe the human session; only the newest observation applies. */
+  private humanSessionRequestSeq = 0;
+  private humanSessionAppliedSeq = 0;
   private demoConfigRetryResolve: (() => void) | null = null;
   private demoConfigAbortController: AbortController | null = null;
   private demoConfigInFlight: Promise<void> | null = null;
@@ -174,8 +181,13 @@ export class IncidentService {
   readonly turnstileRequired = signal<boolean>(false);
   readonly turnstileToken = signal<string | null>(null);
   readonly turnstileResetCounter = signal<number>(0);
+  readonly turnstileVerified = signal<boolean>(false);
+  readonly humanSessionEnabled = signal<boolean>(false);
   readonly isSimulationLockedByTurnstile = computed<boolean>(
-    () => this.turnstileRequired() && !isNonEmptyString(this.turnstileToken())
+    () =>
+      this.turnstileRequired() &&
+      !this.turnstileVerified() &&
+      !isNonEmptyString(this.turnstileToken())
   );
   readonly isSimulating = signal<boolean>(false);
   readonly isResetting = signal<boolean>(false);
@@ -1280,6 +1292,8 @@ export class IncidentService {
         this.demoConfigAbortController = controller;
         const timeoutId =
           attemptTimeoutMs > 0 ? setTimeout(() => controller.abort(), attemptTimeoutMs) : null;
+        const requestStartedAt = Date.now();
+        const sessionSeq = ++this.humanSessionRequestSeq;
         try {
           const res = await fetch(`${baseUrl}/api/demo/config`, {
             signal: controller.signal
@@ -1309,6 +1323,25 @@ export class IncidentService {
               isNonEmptyString(config.turnstileSiteKey) ? config.turnstileSiteKey : null
             );
             this.turnstileRequired.set(config.turnstileRequired === true);
+            this.humanSessionEnabled.set(config.humanSessionEnabled === true);
+            // A stale snapshot (a newer request already reported the session) leaves the state untouched
+            if (this.claimHumanSessionObservation(sessionSeq)) {
+              if (
+                config.humanSessionEnabled === true &&
+                typeof config.humanSessionExpiresIn === 'number' &&
+                config.humanSessionExpiresIn > 0
+              ) {
+                this.markHumanSessionActive(
+                  config.humanSessionExpiresIn,
+                  Date.now() - requestStartedAt
+                );
+              } else {
+                this.clearHumanSessionExpiryTimer();
+                this.turnstileVerified.set(
+                  config.humanSessionEnabled === true && config.humanVerified === true
+                );
+              }
+            }
             if (isPublicLive && !this.activeModeModifiedByUser) {
               try {
                 const savedMode = globalThis.localStorage?.getItem(ACTIVE_MODE_STORAGE_KEY);
@@ -1371,8 +1404,89 @@ export class IncidentService {
     return trimmed;
   }
 
+  /**
+   * Marks the server-side human-verification session as active and re-arms the challenge shortly before
+   * it expires, so the next demo action does not fail with a `TURNSTILE_REQUIRED` rejection. The server
+   * lifetime is measured when the request is processed, so the elapsed request time is discounted; a
+   * lifetime already consumed in transit never marks the session as verified.
+   */
+  private markHumanSessionActive(expiresInSeconds: number, elapsedMs: number): void {
+    this.clearHumanSessionExpiryTimer();
+    const remainingMs = expiresInSeconds * 1000 - Math.max(0, elapsedMs);
+    if (remainingMs <= 0) {
+      this.turnstileVerified.set(false);
+      return;
+    }
+    this.turnstileVerified.set(true);
+    const delayMs = Math.min(
+      MAX_TIMER_DELAY_MS,
+      Math.max(0, remainingMs - HUMAN_SESSION_EXPIRY_MARGIN_SECONDS * 1000)
+    );
+    this.humanSessionExpiryTimer = setTimeout(() => {
+      this.humanSessionExpiryTimer = null;
+      this.turnstileVerified.set(false);
+    }, delayMs);
+  }
+
+  private clearHumanSessionExpiryTimer(): void {
+    if (this.humanSessionExpiryTimer) {
+      clearTimeout(this.humanSessionExpiryTimer);
+      this.humanSessionExpiryTimer = null;
+    }
+  }
+
+  /**
+   * Claims the right to update the human-session state for the request started with `seq`: a response
+   * that arrives after a newer request already reported the session (e.g. a renewal) is stale and ignored.
+   */
+  private claimHumanSessionObservation(seq: number): boolean {
+    if (seq <= this.humanSessionAppliedSeq) {
+      return false;
+    }
+    this.humanSessionAppliedSeq = seq;
+    return true;
+  }
+
+  /**
+   * Fetches a demo mutation endpoint and tracks the server-side human-verification session: the
+   * `X-Human-Session-Expires-In` header means the signed session cookie is active (even when the action
+   * itself is rejected, e.g. cooldown), while an expired/missing Turnstile session re-arms the challenge.
+   */
+  private async demoFetch(url: string, init: RequestInit): Promise<Response> {
+    const requestStartedAt = Date.now();
+    const sessionSeq = ++this.humanSessionRequestSeq;
+    const res = await fetch(url, init);
+    if (!this.turnstileRequired()) {
+      return res;
+    }
+    const expiresIn = Number(res.headers?.get(HUMAN_SESSION_EXPIRES_IN_HEADER) ?? Number.NaN);
+    if (this.humanSessionEnabled() && Number.isFinite(expiresIn)) {
+      // A non-positive (or consumed in transit) lifetime clears verification
+      if (this.claimHumanSessionObservation(sessionSeq)) {
+        this.markHumanSessionActive(expiresIn, Date.now() - requestStartedAt);
+      }
+    } else if (res.status === HTTP_STATUS.FORBIDDEN) {
+      // A success without the session header never marks verification: the server only omits it when
+      // no signed session exists, so the challenge stays armed for the next action
+      try {
+        const body = (await res.clone().json()) as { code?: unknown };
+        if (
+          isNonEmptyString(body?.code) &&
+          body.code.startsWith('TURNSTILE_') &&
+          this.claimHumanSessionObservation(sessionSeq)
+        ) {
+          this.clearHumanSessionExpiryTimer();
+          this.turnstileVerified.set(false);
+        }
+      } catch {
+        // Non-JSON 403 bodies leave the verification state untouched
+      }
+    }
+    return res;
+  }
+
   private resetTurnstileAfterRequest(reservedToken: string | null): void {
-    if (!this.turnstileRequired() || !isNonEmptyString(reservedToken)) {
+    if (!this.turnstileRequired() || this.turnstileVerified() || !isNonEmptyString(reservedToken)) {
       return;
     }
     const currentToken = this.turnstileToken();
@@ -1531,7 +1645,7 @@ export class IncidentService {
     this.isTogglingTraffic.set(true);
     const reservedToken = this.reserveTurnstileToken();
     try {
-      const res = await fetch(`${baseUrl}/api/demo/healthy-traffic`, {
+      const res = await this.demoFetch(`${baseUrl}/api/demo/healthy-traffic`, {
         method: 'POST',
         headers: this.buildDemoHeaders(true, reservedToken),
         body: JSON.stringify({ enable })
@@ -1567,7 +1681,7 @@ export class IncidentService {
     try {
       const mode = this.activeMode();
       const previousIncident = this.currentIncident();
-      const res = await fetch(`${baseUrl}/api/demo/chaos`, {
+      const res = await this.demoFetch(`${baseUrl}/api/demo/chaos`, {
         method: 'POST',
         headers: this.buildDemoHeaders(true, reservedToken),
         body: JSON.stringify({ mode })
@@ -1615,7 +1729,7 @@ export class IncidentService {
     this.isResetting.set(true);
     const reservedToken = this.reserveTurnstileToken();
     try {
-      const res = await fetch(`${baseUrl}/api/demo/reset`, {
+      const res = await this.demoFetch(`${baseUrl}/api/demo/reset`, {
         method: 'POST',
         headers: this.buildDemoHeaders(false, reservedToken)
       });
@@ -1673,7 +1787,7 @@ export class IncidentService {
     };
 
     try {
-      const res = await fetch(`${baseUrl}/api/demo/simulate-decision`, {
+      const res = await this.demoFetch(`${baseUrl}/api/demo/simulate-decision`, {
         method: 'POST',
         headers: this.buildDemoHeaders(true, reservedToken),
         body: JSON.stringify(payload)

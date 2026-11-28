@@ -1,26 +1,88 @@
-@if (turnstileSiteKeySignal()) {
-  <div
-    class="shrink-0 bg-slate-900/90 border border-slate-700/80 rounded-lg px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2"
-  >
-    <div class="flex items-center gap-2 text-xs">
-      @if (turnstileLoadErrorSignal()) {
-        <i class="pi pi-exclamation-triangle text-rose-400"></i>
-        <span class="text-rose-300">{{ i18n.t('turnstileLoadFailedNotice') }}</span>
-        <p-button
-          [label]="i18n.t('turnstileRetryBtn')"
-          severity="secondary"
-          size="small"
-          (onClick)="retryTurnstileLoad()"
-          styleClass="text-[11px] py-0.5 px-2"
-        />
-      } @else if (simulationLockedByTurnstileSignal()) {
-        <i class="pi pi-lock text-amber-400"></i>
-        <span class="text-amber-200">{{ i18n.t('turnstilePendingNotice') }}</span>
-      } @else {
-        <i class="pi pi-verified text-emerald-400"></i>
-        <span class="text-emerald-300 font-semibold">{{ i18n.t('turnstileVerifiedBadge') }}</span>
-      }
+@if (turnstileSiteKeySignal() && !turnstileVerifiedSignal()) {
+  @if (turnstilePromptSignal() && turnstileDismissedSignal()) {
+    <div
+      #turnstileNotice
+      role="status"
+      class="flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 text-xs text-amber-200 bg-amber-950/40 border-b border-amber-800/50"
+    >
+      <i class="pi pi-lock text-amber-400" aria-hidden="true"></i>
+      <span>{{ i18n.t('turnstileDismissedNotice') }}</span>
+      <p-button
+        [label]="i18n.t('turnstileReopenBtn')"
+        severity="secondary"
+        size="small"
+        (onClick)="reopenTurnstileModal()"
+        styleClass="text-[11px] py-0.5 px-2"
+      />
     </div>
-    <div #turnstileContainer class="shrink-0 empty:hidden"></div>
+  }
+  <div
+    [class]="
+      turnstileModalOpenSignal()
+        ? 'fixed inset-0 z-[1100] flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4'
+        : 'fixed -left-[9999px] top-0 opacity-0 pointer-events-none'
+    "
+    [attr.aria-hidden]="turnstileModalOpenSignal() ? null : 'true'"
+    [attr.inert]="turnstileModalOpenSignal() ? null : ''"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="turnstile-modal-title"
+  >
+    <div
+      #turnstileDialog
+      tabindex="-1"
+      (keydown)="onDialogKeydown($event)"
+      class="outline-none w-full max-w-sm bg-slate-900 border border-slate-700 rounded-xl shadow-2xl p-5 flex flex-col items-center gap-4 text-center"
+    >
+      <div class="flex items-center gap-2 text-sm font-semibold text-slate-100">
+        <i class="pi pi-shield text-cyan-400" aria-hidden="true"></i>
+        <h2 id="turnstile-modal-title" class="m-0 text-sm font-semibold">
+          {{ i18n.t('turnstileModalTitle') }}
+        </h2>
+      </div>
+      @if (turnstileLoadErrorSignal()) {
+        <div class="flex flex-col items-center gap-2 text-xs">
+          <span class="text-rose-300">
+            <i class="pi pi-exclamation-triangle text-rose-400"></i>
+            {{ i18n.t('turnstileLoadFailedNotice') }}
+          </span>
+          <p-button
+            [label]="i18n.t('turnstileRetryBtn')"
+            severity="secondary"
+            size="small"
+            (onClick)="retryTurnstileLoad()"
+            styleClass="text-[11px] py-0.5 px-2"
+          />
+        </div>
+      } @else if (turnstileChallengeErrorSignal()) {
+        <div class="flex flex-col items-center gap-2 text-xs">
+          <span class="text-rose-300">
+            <i class="pi pi-exclamation-triangle text-rose-400"></i>
+            {{ i18n.t('turnstileChallengeFailedNotice') }}
+          </span>
+          <p-button
+            [label]="i18n.t('turnstileRetryBtn')"
+            severity="secondary"
+            size="small"
+            (onClick)="retryTurnstileChallenge()"
+            styleClass="text-[11px] py-0.5 px-2"
+          />
+        </div>
+      } @else {
+        <p class="m-0 text-xs text-amber-200">
+          <i class="pi pi-lock text-amber-400" aria-hidden="true"></i>
+          {{ i18n.t('turnstilePendingNotice') }}
+        </p>
+      }
+      <div #turnstileContainer class="shrink-0 empty:hidden"></div>
+      <p-button
+        [label]="i18n.t('turnstileCloseBtn')"
+        severity="secondary"
+        [text]="true"
+        size="small"
+        (onClick)="dismissTurnstileModal()"
+        styleClass="text-[11px] py-0.5 px-2"
+      />
+    </div>
   </div>
 }

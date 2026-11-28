@@ -412,7 +412,8 @@ describe('IncidentService', () => {
           JSON.stringify({
             publicLiveDemo: true,
             turnstileSiteKey: '0x4AAAAAAATestKey',
-            turnstileRequired: true
+            turnstileRequired: true,
+            humanSessionEnabled: true
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         )
@@ -420,7 +421,7 @@ describe('IncidentService', () => {
       .mockResolvedValueOnce(
         new Response(JSON.stringify({ status: 'accepted', mode: 'live' }), {
           status: 202,
-          headers: { 'Content-Type': 'application/json' }
+          headers: { 'Content-Type': 'application/json', 'X-Human-Session-Expires-In': '1800' }
         })
       )
       .mockResolvedValueOnce(
@@ -454,7 +455,288 @@ describe('IncidentService', () => {
     const chaosHeaders = chaosCallInit?.headers as Record<string, string> | undefined;
     expect(chaosHeaders?.['CF-Turnstile-Response']).toBe('cf-token-abc');
 
-    // Token is single-use and must be cleared + reset counter incremented
+    // Token is consumed once and server-side human session keeps simulations unlocked without resetting widget
+    expect(service.turnstileToken()).toBeNull();
+    expect(service.turnstileVerified()).toBe(true);
+    expect(service.turnstileResetCounter()).toBe(0);
+    expect(service.isSimulationLockedByTurnstile()).toBe(false);
+
+    // If the server later rejects with 403 TURNSTILE_REQUIRED (expired session), re-arm challenge
+    fetchSpy
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            code: 'TURNSTILE_REQUIRED',
+            error: 'Forbidden: Cloudflare Turnstile verification required'
+          }),
+          { status: 403, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: 'healthy',
+            service: 'api-pagamentos-core',
+            version: 'v2.14.8',
+            previousHealthyVersion: 'v2.14.7'
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+
+    const expiredRes = await service.resetChaos('http://localhost:8080');
+    expect(expiredRes.ok).toBe(false);
+    expect(expiredRes.errorCode).toBe('TURNSTILE_REQUIRED');
+    expect(service.turnstileVerified()).toBe(false);
+    expect(service.isSimulationLockedByTurnstile()).toBe(true);
+
+    fetchSpy.mockRestore();
+  });
+
+  it('should_rearm_challenge_before_server_session_expires_and_track_session_header_on_rejected_actions', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const service = new IncidentService();
+    const healthyStatus = (): Response =>
+      new Response(
+        JSON.stringify({
+          status: 'healthy',
+          service: 'api-pagamentos-core',
+          version: 'v2.14.8',
+          previousHealthyVersion: 'v2.14.7'
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            publicLiveDemo: true,
+            turnstileSiteKey: '0x4AAAAAAATestKey',
+            turnstileRequired: true,
+            humanSessionEnabled: true,
+            humanVerified: true,
+            humanSessionExpiresIn: 60
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ code: 'SIMULATION_COOLDOWN', error: 'cooldown', retryAfterSeconds: 30 }),
+          {
+            status: 429,
+            headers: { 'Content-Type': 'application/json', 'X-Human-Session-Expires-In': '1800' }
+          }
+        )
+      )
+      .mockResolvedValueOnce(healthyStatus());
+
+    try {
+      await service.fetchDemoConfig('http://localhost:8080');
+      expect(service.turnstileVerified()).toBe(true);
+
+      vi.advanceTimersByTime(54_000);
+      expect(service.turnstileVerified()).toBe(true);
+      vi.advanceTimersByTime(1_000);
+      expect(service.turnstileVerified()).toBe(false);
+      expect(service.isSimulationLockedByTurnstile()).toBe(true);
+
+      // A rejected action that still passed the human session gate keeps the session tracked
+      const cooldownRes = await service.resetChaos('http://localhost:8080');
+      expect(cooldownRes.ok).toBe(false);
+      expect(service.turnstileVerified()).toBe(true);
+      vi.advanceTimersByTime(1_794_000);
+      expect(service.turnstileVerified()).toBe(true);
+      vi.advanceTimersByTime(1_000);
+      expect(service.turnstileVerified()).toBe(false);
+    } finally {
+      fetchSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('should_discount_elapsed_request_time_from_session_lifetime_and_never_verify_a_consumed_lifetime', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const service = new IncidentService();
+    const delayed =
+      (body: unknown, status: number, headers: Record<string, string> = {}) =>
+      async (): Promise<Response> => {
+        vi.setSystemTime(Date.now() + 3_000);
+        return new Response(JSON.stringify(body), {
+          status,
+          headers: { 'Content-Type': 'application/json', ...headers }
+        });
+      };
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(
+        delayed(
+          {
+            publicLiveDemo: true,
+            turnstileSiteKey: '0x4AAAAAAATestKey',
+            turnstileRequired: true,
+            humanSessionEnabled: true,
+            humanVerified: true,
+            humanSessionExpiresIn: 10
+          },
+          200
+        )
+      )
+      .mockImplementationOnce(
+        delayed({ status: 'accepted' }, 202, { 'X-Human-Session-Expires-In': '2' })
+      )
+      .mockResolvedValue(
+        new Response(JSON.stringify({ status: 'healthy' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        })
+      );
+
+    try {
+      await service.fetchDemoConfig('http://localhost:8080', 1, 0, 0);
+      // 10 s advertised - 3 s in transit - 5 s margin => re-armed after 2 s
+      expect(service.turnstileVerified()).toBe(true);
+      vi.advanceTimersByTime(1_999);
+      expect(service.turnstileVerified()).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(service.turnstileVerified()).toBe(false);
+
+      // A successful action whose advertised lifetime was consumed in transit must not verify
+      const res = await service.resetChaos('http://localhost:8080');
+      expect(res.ok).toBe(true);
+      expect(service.turnstileVerified()).toBe(false);
+    } finally {
+      fetchSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('should_ignore_stale_session_observations_from_requests_superseded_by_a_renewal', async () => {
+    const service = new IncidentService();
+    const json = (body: unknown, status: number, headers: Record<string, string> = {}) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'Content-Type': 'application/json', ...headers }
+      });
+    let resolveStale: (res: Response) => void = () => undefined;
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        json(
+          {
+            publicLiveDemo: true,
+            turnstileSiteKey: '0x4AAAAAAATestKey',
+            turnstileRequired: true,
+            humanSessionEnabled: true,
+            humanVerified: false
+          },
+          200
+        )
+      )
+      // Request A (started first) stays in flight until after the renewal
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveStale = resolve;
+          })
+      )
+      // Request B (started later) renews the session
+      .mockResolvedValueOnce(
+        json({ status: 'accepted' }, 202, { 'X-Human-Session-Expires-In': '1800' })
+      )
+      .mockResolvedValue(json({ status: 'healthy' }, 200));
+
+    try {
+      await service.fetchDemoConfig('http://localhost:8080', 1, 0, 0);
+      service.setTurnstileToken('cf-token-a');
+      const staleAction = service.resetChaos('http://localhost:8080');
+      service.setTurnstileToken('cf-token-b');
+      await service.resetChaos('http://localhost:8080');
+      expect(service.turnstileVerified()).toBe(true);
+
+      resolveStale(json({ code: 'TURNSTILE_REJECTED', error: 'Forbidden' }, 403));
+      await staleAction;
+      expect(service.turnstileVerified()).toBe(true);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('should_not_verify_on_success_without_session_header_even_when_config_enabled_sessions', async () => {
+    const service = new IncidentService();
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            publicLiveDemo: true,
+            turnstileSiteKey: '0x4AAAAAAATestKey',
+            turnstileRequired: true,
+            humanSessionEnabled: true,
+            humanVerified: false
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValue(
+        new Response(JSON.stringify({ status: 'accepted' }), {
+          status: 202,
+          headers: { 'Content-Type': 'application/json' }
+        })
+      );
+
+    try {
+      await service.fetchDemoConfig('http://localhost:8080', 1, 0, 0);
+      service.setTurnstileToken('cf-token-abc');
+      const res = await service.resetChaos('http://localhost:8080');
+      expect(res.ok).toBe(true);
+      expect(service.turnstileVerified()).toBe(false);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('should_keep_challenge_armed_after_success_when_server_human_session_is_disabled', async () => {
+    const service = new IncidentService();
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            publicLiveDemo: true,
+            turnstileSiteKey: '0x4AAAAAAATestKey',
+            turnstileRequired: true,
+            humanSessionEnabled: false
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: 'accepted', mode: 'live' }), {
+          status: 202,
+          headers: { 'Content-Type': 'application/json' }
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: 'healthy',
+            service: 'api-pagamentos-core',
+            version: 'v2.14.8',
+            previousHealthyVersion: 'v2.14.7'
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+
+    await service.fetchDemoConfig('http://localhost:8080');
+    service.setTurnstileToken('cf-token-abc');
+    service.setActiveMode('live');
+    const chaosResult = await service.triggerChaos('http://localhost:8080');
+    expect(chaosResult).toEqual({ ok: true, status: 202 });
+
+    expect(service.turnstileVerified()).toBe(false);
     expect(service.turnstileToken()).toBeNull();
     expect(service.turnstileResetCounter()).toBe(1);
     expect(service.isSimulationLockedByTurnstile()).toBe(true);

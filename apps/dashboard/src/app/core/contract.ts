@@ -61,4 +61,7 @@ export interface DemoConfigResponse {
   publicLiveDemo: boolean;
   turnstileSiteKey: string | null;
   turnstileRequired: boolean;
+  humanSessionEnabled?: boolean;
+  humanVerified?: boolean;
+  humanSessionExpiresIn?: number | null;
 }

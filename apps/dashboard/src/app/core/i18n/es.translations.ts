@@ -208,12 +208,17 @@ export const ES_TRANSLATIONS: TranslationDictionary = {
   chartAwaitingSamples: 'Esperando muestras en vivo del servicio objetivo (polling 2s)...',
 
   // === Turnstile & Tooltips ===
+  turnstileModalTitle: 'Verificación de seguridad',
   turnstilePendingNotice:
-    'Complete la verificación anti-bot (Cloudflare Turnstile) para habilitar los controles de simulación.',
-  turnstileVerifiedBadge: 'Humano verificado',
-  turnstileLoadFailedNotice: 'Error al cargar la verificación Cloudflare Turnstile.',
+    'Complete el desafío de verificación humana para habilitar los controles de simulación.',
+  turnstileLoadFailedNotice: 'Error al cargar el desafío de verificación humana.',
+  turnstileChallengeFailedNotice: 'No se pudo completar la verificación de seguridad.',
   turnstileRetryBtn: 'Reintentar',
-  tooltipTurnstilePending: 'Esperando completar el desafío de Cloudflare Turnstile.',
+  turnstileCloseBtn: 'Cerrar',
+  turnstileDismissedNotice:
+    'Verificación humana pendiente — las acciones de demostración siguen bloqueadas.',
+  turnstileReopenBtn: 'Verificar',
+  tooltipTurnstilePending: 'Esperando la finalización del desafío de verificación humana.',
   tooltipModeSelector:
     'Alterna entre Modo Live (Gemini, GitHub y Resend reales) y Modo Replay (ejecución grabada).',
   tooltipLiveKeyInput:
@@ -244,7 +249,7 @@ export const ES_TRANSLATIONS: TranslationDictionary = {
     'Demasiadas solicitudes desde esta IP. Espere {N} segundos antes de intentar de nuevo.',
   toastTurnstileRequiredSummary: 'Verificación humana requerida',
   toastTurnstileRequiredDetail:
-    'Complete nuevamente el desafío de Cloudflare Turnstile antes de ejecutar esta acción.',
+    'Complete nuevamente el desafío de verificación humana antes de ejecutar esta acción.',
   toastActionErrorSummary: 'Error en la acción de demostración',
   toastActionErrorDetail: 'No se pudo completar la operación en el orquestador.',
   toastChaosStartedSummary: 'Incidente activado',
