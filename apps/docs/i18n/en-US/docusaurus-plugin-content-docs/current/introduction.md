@@ -48,13 +48,15 @@ The **Orchestrator** coordinates the entire incident lifecycle predictably: it r
 
 ```mermaid
 flowchart TD
-    APP(["Monitored Service (Agnostic / OTel SDK)"]) -.->|"Emits Metrics, Logs & Traces (OTLP)"| GRAF["LGTM Stack & Grafana Alerting"]
+    APP(["Monitored Service (Agnostic / OTel SDK)"]) -.->|"Emits Metrics, Logs & Traces (OTLP), with PII masked at the edge"| GRAF["LGTM Stack & Grafana Alerting"]
     GRAF -->|"1. Fires Anomaly Webhook"| ORCH["Orchestrator (The Conductor)"]
     ORCH <-->|"2. Uses MCP EYES (Metrics, Trace, PII-free Logs & Git Diff)"| MCP["MCP Server (8 Deterministic Tools)"]
     ORCH <-->|"3. Sends audited evidence (masked PII) to the BRAIN for RCA & Patch"| IA["LLM Provider (The Brain / ReasoningPort)"]
-    ORCH -->|"4. Uses MCP HANDS (Creates hotfix/* branch, PR & Email)"| MCP
-    MCP -->|"5. Opens GitHub PR + Sends Post-Mortem Email"| GOV(["War Room Dashboard & On-Call Engineer (Human Approval)"])
-    ORCH -.->|"Real-Time SSE Stream"| GOV
+    ORCH -->|"4. Uses MCP HANDS"| MCP
+    MCP -->|"5a. Creates the hotfix/* branch and opens the PR"| GH["GitHub (PR + target repository CI)"]
+    MCP -->|"5b. Sends the Post-Mortem with a signed link"| ONCALL(["On-Call Engineer (Human Approval)"])
+    ONCALL -->|"6. Approves or rejects via the link"| ORCH
+    ORCH -.->|"Real-Time SSE Stream"| DASH(["War Room Dashboard"])
 ```
 
 ## Manual Map

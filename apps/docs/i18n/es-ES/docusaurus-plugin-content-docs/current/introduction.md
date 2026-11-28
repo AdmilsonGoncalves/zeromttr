@@ -48,13 +48,15 @@ El **Orquestador** coordina todo el ciclo del incidente de forma predecible: rec
 
 ```mermaid
 flowchart TD
-    APP(["Servicio Monitorizado (Agnóstico / OTel SDK)"]) -.->|"Emite Métricas, Logs y Trazas (OTLP)"| GRAF["Stack LGTM & Grafana Alerting"]
+    APP(["Servicio Monitorizado (Agnóstico / OTel SDK)"]) -.->|"Emite Métricas, Logs y Trazas (OTLP), con PII enmascarada en el borde"| GRAF["Stack LGTM & Grafana Alerting"]
     GRAF -->|"1. Dispara Webhook de Anomalía"| ORCH["Orchestrator (El Director)"]
     ORCH <-->|"2. Usa los OJOS del MCP (Métricas, Traza, Logs sin PII y Diff Git)"| MCP["MCP Server (8 Tools Determinísticas)"]
     ORCH <-->|"3. Envía evidencias auditadas (PII enmascarada) al CEREBRO para diagnosticar y generar el Parche"| IA["Proveedor LLM (El Cerebro / ReasoningPort)"]
-    ORCH -->|"4. Usa las MANOS del MCP (Crea rama hotfix/*, PR y Correo)"| MCP
-    MCP -->|"5. Abre PR en GitHub + Envía Post-Mortem por Correo"| GOV(["War Room Dashboard e Ingeniero de Guardia (Aprobación Humana)"])
-    ORCH -.->|"Stream SSE en Tiempo Real"| GOV
+    ORCH -->|"4. Usa las MANOS del MCP"| MCP
+    MCP -->|"5a. Crea la rama hotfix/* y abre el PR"| GH["GitHub (PR + CI del repositorio objetivo)"]
+    MCP -->|"5b. Envía el Post-Mortem con enlace firmado"| ONCALL(["Ingeniero de Guardia (Aprobación Humana)"])
+    ONCALL -->|"6. Aprueba o rechaza mediante el enlace"| ORCH
+    ORCH -.->|"Stream SSE en Tiempo Real"| DASH(["War Room Dashboard"])
 ```
 
 ## Mapa de este Manual

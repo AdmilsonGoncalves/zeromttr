@@ -48,15 +48,27 @@ Pelo painel **Demonstração** no War Room, você pode testar a plataforma em do
 
 ## 2. Arquitetura e Fluxo Autônomo
 
+![Arquitetura do ZeroMTTR: a telemetria do serviço monitorado é mascarada na borda pelo OTel Collector, o Grafana alerta o orquestrador, que correlaciona evidências pelas 8 ferramentas MCP, audita tudo com o PiiPromptGuard antes da IA, abre um PR de hotfix verificado por CI e envia ao plantonista um link de aprovação assinado por HMAC](./docs/assets/architecture/zeromttr-architecture.pt-BR.png)
+
+> Versão interativa: abra [`docs/assets/architecture/zeromttr-architecture.html`](./docs/assets/architecture/zeromttr-architecture.html) no navegador (`→` revela cada etapa, `L` alterna EN/PT/ES).
+
 ```mermaid
 flowchart TD
-    G["Alerta Grafana (Webhook, GRAFANA_WEBHOOK_TOKEN)"] --> O["Orchestrator (FSM: RECEIVED → INVESTIGATING → ENRICHING → REMEDIATING → AWAITING_PR → NOTIFIED → RESOLVED/REJECTED)"]
-    O <--> M["MCP Server (8 Tools via Streamable HTTP: PromQL, Tempo, Loki, GitHub Diff/PR, Resend, Grafana Annotations)"]
-    O <--> L["Gemini LLM (ReasoningPort auditado pelo PiiPromptGuard fail-closed + fallback determinístico)"]
-    O --> PR["Pull Request de Hotfix no GitHub (contra release/target-v2.14.8 + CI Gate hotfix-verify.yml)"]
-    O --> E["E-mail Post-Mortem via Resend (link de decisão HMAC exclusivamente no #fragment)"]
-    O --> D["Stream SSE em tempo real para o War Room Dashboard (Angular)"]
+    APP["Serviço monitorado (OTel SDK)"] -->|OTLP| OTEL["OTel Collector<br/>Barreira 1: mascaramento OTTL de PII"]
+    OTEL --> LGTM["Prometheus · Loki · Tempo"]
+    LGTM --> GRAF["Grafana Alerting"]
+    GRAF -->|"webhook (GRAFANA_WEBHOOK_TOKEN)"| O["Orquestrador<br/>máquina de estados determinística"]
+    O <-->|"MCP Streamable HTTP (MCP_AUTH_TOKEN)"| M["MCP Server · 8 ferramentas"]
+    M -->|"PromQL · LogQL · TraceQL"| LGTM
+    O <-->|"evidências auditadas pelo PiiPromptGuard<br/>(Barreira 2, fail-closed)"| L["LLM via ReasoningPort<br/>9 provedores + fallback determinístico"]
+    M -->|"diff real + PR hotfix/*"| GH["GitHub · CI hotfix-verify.yml"]
+    M -->|"post-mortem, link HMAC no #fragment"| RS["E-mail Resend"]
+    RS --> SRE(["Engenheiro de plantão"])
+    SRE -->|"decisão assinada (aprovar / rejeitar)"| O
+    O -->|SSE| D["Dashboard War Room"]
 ```
+
+Ciclo de vida do incidente: `RECEIVED → INVESTIGATING → ENRICHING → REMEDIATING → AWAITING_PR → NOTIFIED → RESOLVED / REJECTED`; qualquer etapa pode terminar em `FAILED`.
 
 ---
 

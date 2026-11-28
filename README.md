@@ -48,15 +48,27 @@ From the War Room **Demo** panel, you can explore the platform in two modes targ
 
 ## 2. Architecture & Autonomous Pipeline
 
+![ZeroMTTR architecture: monitored service telemetry is masked at the OTel Collector edge, Grafana alerts the orchestrator, which correlates evidence through 8 MCP tools, audits it with PiiPromptGuard before the LLM, opens a CI-verified hotfix PR and e-mails an HMAC-signed approval link to the on-call engineer](./docs/assets/architecture/zeromttr-architecture.en-US.png)
+
+> Interactive version: open [`docs/assets/architecture/zeromttr-architecture.html`](./docs/assets/architecture/zeromttr-architecture.html) in a browser (`→` reveals each step, `L` switches EN/PT/ES).
+
 ```mermaid
 flowchart TD
-    G["Grafana Alert (Webhook, GRAFANA_WEBHOOK_TOKEN)"] --> O["Orchestrator (FSM: RECEIVED → INVESTIGATING → ENRICHING → REMEDIATING → AWAITING_PR → NOTIFIED → RESOLVED/REJECTED)"]
-    O <--> M["MCP Server (8 Tools over Streamable HTTP: PromQL, Tempo, Loki, GitHub Diff/PR, Resend, Grafana Annotations)"]
-    O <--> L["Gemini LLM (ReasoningPort guarded by fail-closed PiiPromptGuard + deterministic fallback)"]
-    O --> PR["GitHub Hotfix Pull Request (against release/target-v2.14.8 + hotfix-verify.yml CI Gate)"]
-    O --> E["Resend Post-Mortem Email (HMAC decision link in #fragment only)"]
-    O --> D["Real-Time SSE Stream to Angular War Room Dashboard"]
+    APP["Monitored service (OTel SDK)"] -->|OTLP| OTEL["OTel Collector<br/>Barrier 1: OTTL PII masking"]
+    OTEL --> LGTM["Prometheus · Loki · Tempo"]
+    LGTM --> GRAF["Grafana Alerting"]
+    GRAF -->|"webhook (GRAFANA_WEBHOOK_TOKEN)"| O["Orchestrator<br/>deterministic state machine"]
+    O <-->|"MCP Streamable HTTP (MCP_AUTH_TOKEN)"| M["MCP Server · 8 tools"]
+    M -->|"PromQL · LogQL · TraceQL"| LGTM
+    O <-->|"evidence audited by PiiPromptGuard<br/>(Barrier 2, fail-closed)"| L["LLM via ReasoningPort<br/>9 providers + deterministic fallback"]
+    M -->|"real diff + hotfix/* PR"| GH["GitHub · CI hotfix-verify.yml"]
+    M -->|"post-mortem, HMAC link in #fragment"| RS["Resend e-mail"]
+    RS --> SRE(["On-call engineer"])
+    SRE -->|"signed decision (approve / reject)"| O
+    O -->|SSE| D["War Room dashboard"]
 ```
+
+Incident lifecycle: `RECEIVED → INVESTIGATING → ENRICHING → REMEDIATING → AWAITING_PR → NOTIFIED → RESOLVED / REJECTED`; any step can end in `FAILED`.
 
 ---
 

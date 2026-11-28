@@ -13,13 +13,14 @@ ZeroMTTR sigue el principio de **Human-in-the-Loop**: la automatización acelera
 ```mermaid
 sequenceDiagram
     participant O as ZeroMTTR
-    participant GH as GitHub CI
+    participant GH as GitHub (repositorio objetivo)
     participant E as Ingeniero de Guardia
-    O->>GH: Abre PR de hotfix contra rama de release
-    GH-->>O: Ejecuta pruebas automatizadas (CI Gate)
+    O->>GH: Abre PR de hotfix contra la rama de release
+    Note over GH: El CI del repositorio objetivo valida el PR y comenta el resultado (sin retorno a ZeroMTTR)
     O->>E: Envía correo Post-Mortem con enlaces firmados
-    E->>O: Abre pantalla de decisión y confirma Aprobar o Rechazar
-    O-->>E: Registra decisión, anota en Grafana y cierra incidente
+    E->>GH: (Opcional) Revisa el PR y el resultado del CI
+    E->>O: Abre la pantalla de decisión y confirma Aprobar o Rechazar
+    O-->>E: Registra la decisión, anota en Grafana y cierra el incidente
 ```
 
 ## Qué incluye el correo Post-Mortem

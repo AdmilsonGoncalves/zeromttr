@@ -8,6 +8,8 @@ slug: /architecture
 
 **ZeroMTTR** está diseñado bajo principios de **Clean Architecture** y desacoplamiento total respecto al servicio monitorizado: cualquier aplicación que emita telemetría vía **OpenTelemetry (OTLP)** y cuente con un repositorio Git puede operar con la plataforma sin modificar el núcleo del orquestador ni del servidor MCP.
 
+![Visión general de la arquitectura de ZeroMTTR: telemetría enmascarada en el borde, alerta de Grafana, orquestador con las 8 herramientas MCP, PiiPromptGuard antes de la IA, PR de hotfix verificado por CI y aprobación humana mediante enlace HMAC](/img/architecture/zeromttr-architecture.es-ES.png)
+
 ## Estilo Arquitectónico
 
 | Aspecto                      | Decisión                                                                                                                                                                        |
