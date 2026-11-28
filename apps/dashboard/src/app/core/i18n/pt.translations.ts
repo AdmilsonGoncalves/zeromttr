@@ -205,11 +205,15 @@ export const PT_TRANSLATIONS: TranslationDictionary = {
   // === Turnstile & Tooltips ===
   turnstileModalTitle: 'Verificação de segurança',
   turnstilePendingNotice:
-    'Complete a verificação anti-robô (Cloudflare Turnstile) para habilitar os controles de simulação.',
-  turnstileLoadFailedNotice: 'Falha ao carregar a verificação Cloudflare Turnstile.',
+    'Complete o desafio de verificação humana para habilitar os controles de simulação.',
+  turnstileLoadFailedNotice: 'Falha ao carregar o desafio de verificação humana.',
   turnstileChallengeFailedNotice: 'Não foi possível concluir a verificação de segurança.',
   turnstileRetryBtn: 'Tentar novamente',
-  tooltipTurnstilePending: 'Aguardando conclusão do desafio Cloudflare Turnstile.',
+  turnstileCloseBtn: 'Fechar',
+  turnstileDismissedNotice:
+    'Verificação humana pendente — as ações de demonstração seguem bloqueadas.',
+  turnstileReopenBtn: 'Verificar',
+  tooltipTurnstilePending: 'Aguardando conclusão do desafio de verificação humana.',
   tooltipModeSelector:
     'Alterna entre Modo Live (Gemini, GitHub e Resend reais) e Modo Replay (execução gravada).',
   tooltipLiveKeyInput:
@@ -240,7 +244,7 @@ export const PT_TRANSLATIONS: TranslationDictionary = {
     'Muitas requisições deste IP. Aguarde {N} segundos antes de tentar novamente.',
   toastTurnstileRequiredSummary: 'Verificação humana necessária',
   toastTurnstileRequiredDetail:
-    'Complete novamente o desafio Cloudflare Turnstile antes de executar esta ação.',
+    'Complete novamente o desafio de verificação humana antes de executar esta ação.',
   toastActionErrorSummary: 'Falha na ação de demonstração',
   toastActionErrorDetail: 'Não foi possível concluir a operação no orquestrador.',
   toastChaosStartedSummary: 'Incidente disparado',

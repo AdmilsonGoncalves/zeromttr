@@ -198,6 +198,9 @@ export interface TranslationDictionary {
   turnstileLoadFailedNotice: string;
   turnstileChallengeFailedNotice: string;
   turnstileRetryBtn: string;
+  turnstileCloseBtn: string;
+  turnstileDismissedNotice: string;
+  turnstileReopenBtn: string;
   tooltipTurnstilePending: string;
   tooltipModeSelector: string;
   tooltipLiveKeyInput: string;

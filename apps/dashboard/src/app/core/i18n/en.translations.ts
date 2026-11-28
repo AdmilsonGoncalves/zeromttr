@@ -203,11 +203,14 @@ export const EN_TRANSLATIONS: TranslationDictionary = {
   // === Turnstile & Tooltips ===
   turnstileModalTitle: 'Security verification',
   turnstilePendingNotice:
-    'Complete the Cloudflare Turnstile verification challenge to enable simulation controls.',
-  turnstileLoadFailedNotice: 'Failed to load Cloudflare Turnstile verification.',
+    'Complete the human verification challenge to enable simulation controls.',
+  turnstileLoadFailedNotice: 'Failed to load the human verification challenge.',
   turnstileChallengeFailedNotice: 'The security verification could not be completed.',
   turnstileRetryBtn: 'Retry',
-  tooltipTurnstilePending: 'Awaiting Cloudflare Turnstile challenge completion.',
+  turnstileCloseBtn: 'Close',
+  turnstileDismissedNotice: 'Human verification pending — demo actions stay locked.',
+  turnstileReopenBtn: 'Verify',
+  tooltipTurnstilePending: 'Awaiting completion of the human verification challenge.',
   tooltipModeSelector:
     'Switch between Live Mode (real Gemini, GitHub, and Resend) and Replay Mode (recorded run).',
   tooltipLiveKeyInput: 'Enter the server LIVE_DEMO_KEY to authorize actions in Live API Mode.',
@@ -235,7 +238,7 @@ export const EN_TRANSLATIONS: TranslationDictionary = {
     'Too many requests from this IP. Please wait {N} seconds before trying again.',
   toastTurnstileRequiredSummary: 'Human verification required',
   toastTurnstileRequiredDetail:
-    'Please complete the Cloudflare Turnstile challenge again before running this action.',
+    'Please complete the human verification challenge again before running this action.',
   toastActionErrorSummary: 'Demo action failed',
   toastActionErrorDetail: 'Could not complete the operation on the orchestrator.',
   toastChaosStartedSummary: 'Incident triggered',

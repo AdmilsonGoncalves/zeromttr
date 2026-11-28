@@ -3,6 +3,7 @@ import {
   Component,
   type ElementRef,
   EventEmitter,
+  HostListener,
   Input,
   OnDestroy,
   Output,
@@ -45,6 +46,8 @@ declare global {
 const TURNSTILE_SCRIPT_ID = 'cf-turnstile-api-script';
 const TURNSTILE_SCRIPT_SRC =
   'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])';
 
 /**
  * Operational notices bar rendering the Cloudflare Turnstile verification gate outside the pure header.
@@ -64,11 +67,16 @@ export class WarRoomNoticesComponent implements OnDestroy {
   readonly turnstileVerifiedSignal = signal<boolean>(false);
   readonly turnstileNeedsInteractionSignal = signal<boolean>(false);
   readonly turnstileChallengeErrorSignal = signal<boolean>(false);
-  readonly turnstileModalOpenSignal = computed<boolean>(
+  /** Dismissing only hides the modal: demo actions stay locked until the server confirms verification. */
+  readonly turnstileDismissedSignal = signal<boolean>(false);
+  readonly turnstilePromptSignal = computed<boolean>(
     () =>
       this.turnstileNeedsInteractionSignal() ||
       this.turnstileLoadErrorSignal() ||
       this.turnstileChallengeErrorSignal()
+  );
+  readonly turnstileModalOpenSignal = computed<boolean>(
+    () => this.turnstilePromptSignal() && !this.turnstileDismissedSignal()
   );
 
   private readonly turnstileHostSignal = signal<HTMLElement | null>(null);
@@ -132,6 +140,13 @@ export class WarRoomNoticesComponent implements OnDestroy {
       }
     });
 
+    // A completed verification re-enables the modal for the next challenge (e.g. after session expiry)
+    effect(() => {
+      if (this.turnstileVerifiedSignal()) {
+        this.turnstileDismissedSignal.set(false);
+      }
+    });
+
     // Keyboard focus follows the modal: moved into it when it opens and restored when it closes
     afterRenderEffect(() => {
       const dialog = this.turnstileModalOpenSignal() ? this.turnstileDialogSignal() : null;
@@ -152,6 +167,69 @@ export class WarRoomNoticesComponent implements OnDestroy {
 
     if (typeof globalThis.window?.addEventListener === 'function') {
       globalThis.window.addEventListener('resize', this.onWindowResize);
+    }
+  }
+
+  /**
+   * Hides the verification modal so the read-only War Room stays usable; demo actions remain locked.
+   */
+  dismissTurnstileModal(): void {
+    this.turnstileDismissedSignal.set(true);
+  }
+
+  /**
+   * Reopens the verification modal from the compact pending notice.
+   */
+  reopenTurnstileModal(): void {
+    this.turnstileDismissedSignal.set(false);
+  }
+
+  /**
+   * Closes the modal on Escape and keeps Tab / Shift+Tab cycling inside the open dialog.
+   */
+  onDialogKeydown(event: KeyboardEvent): void {
+    const dialog = this.turnstileDialogSignal();
+    if (!dialog || !this.turnstileModalOpenSignal()) {
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      this.dismissTurnstileModal();
+      return;
+    }
+    if (event.key !== 'Tab') {
+      return;
+    }
+    const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (!first || !last) {
+      // Nothing focusable is visible to the light DOM (e.g. the Turnstile iframe lives in a shadow root):
+      // let the browser move focus and rely on the `document:focusin` guard to pull escapes back
+      return;
+    }
+    const active = globalThis.document?.activeElement ?? null;
+    if (event.shiftKey && (active === first || active === dialog)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  /**
+   * Pulls focus back into the open modal when it escapes (e.g. tabbing out of the cross-origin Turnstile iframe).
+   */
+  @HostListener('document:focusin', ['$event'])
+  onDocumentFocusIn(event: FocusEvent): void {
+    const dialog = this.turnstileDialogSignal();
+    if (!dialog || !this.turnstileModalOpenSignal()) {
+      return;
+    }
+    const target = event.target;
+    if (target instanceof Node && !dialog.contains(target)) {
+      dialog.focus();
     }
   }
 

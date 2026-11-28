@@ -95,6 +95,13 @@ describe('WarRoomNoticesComponent (TestBed)', () => {
     expect(fixture.nativeElement.textContent.trim()).toBe('');
     expect(removeSpy).toHaveBeenCalledWith('widget-123');
 
+    // When the session ends (expiry timer or TURNSTILE_* rejection) a fresh challenge is mounted
+    fixture.componentRef.setInput('turnstileVerified', false);
+    fixture.detectChanges();
+    TestBed.tick();
+    expect(modalRoot()).not.toBeNull();
+    expect(renderSpy).toHaveBeenCalledTimes(2);
+
     capturedOptions?.['expired-callback']?.();
     capturedOptions?.['error-callback']?.();
     expect(emittedTokens).toEqual(['cf-token-valid', null, null]);
@@ -233,7 +240,65 @@ describe('WarRoomNoticesComponent (TestBed)', () => {
       expect(modalRoot()?.className).toContain('fixed');
       expect(fixture.nativeElement.textContent).toContain(i18n.t('turnstileChallengeFailedNotice'));
       expect(fixture.nativeElement.textContent).toContain(i18n.t('turnstileRetryBtn'));
-      expect(document.activeElement).toBe(modalRoot()?.firstElementChild);
+      const dialog = modalRoot()?.firstElementChild as HTMLElement;
+      expect(document.activeElement).toBe(dialog);
+
+      // Tab / Shift+Tab stay inside the open dialog and escaped focus is pulled back
+      const [retryButton, closeButton] = Array.from(
+        dialog.querySelectorAll<HTMLButtonElement>('button')
+      );
+      expect(closeButton?.textContent).toContain(i18n.t('turnstileCloseBtn'));
+      const pressKey = (key: string, shiftKey = false): KeyboardEvent => {
+        const event = new KeyboardEvent('keydown', {
+          key,
+          shiftKey,
+          bubbles: true,
+          cancelable: true
+        });
+        (document.activeElement ?? dialog).dispatchEvent(event);
+        return event;
+      };
+      expect(pressKey('Tab', true).defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(closeButton);
+      expect(pressKey('Tab').defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(retryButton);
+      previouslyFocused.focus();
+      expect(document.activeElement).toBe(dialog);
+
+      // Escape dismisses the modal: the read-only War Room stays usable and a compact notice reopens it
+      const statusNotice = (): HTMLElement | null =>
+        fixture.nativeElement.querySelector('[role="status"]') as HTMLElement | null;
+      expect(statusNotice()).toBeNull();
+      expect(pressKey('Escape').defaultPrevented).toBe(true);
+      fixture.detectChanges();
+      TestBed.tick();
+      expect(modalRoot()?.className).toContain('pointer-events-none');
+      expect(modalRoot()?.hasAttribute('inert')).toBe(true);
+      expect(document.activeElement).toBe(previouslyFocused);
+      expect(statusNotice()?.textContent).toContain(i18n.t('turnstileDismissedNotice'));
+      // Focus outside the dismissed modal is no longer pulled back
+      previouslyFocused.blur();
+      previouslyFocused.focus();
+      expect(document.activeElement).toBe(previouslyFocused);
+
+      (statusNotice()?.querySelector('button') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      TestBed.tick();
+      expect(modalRoot()?.className).toContain('inset-0');
+      expect(modalRoot()?.hasAttribute('inert')).toBe(false);
+      expect(document.activeElement).toBe(dialog);
+      expect(statusNotice()).toBeNull();
+
+      // The Close button dismisses as well
+      closeButton?.click();
+      fixture.detectChanges();
+      TestBed.tick();
+      expect(modalRoot()?.className).toContain('pointer-events-none');
+      expect(statusNotice()).not.toBeNull();
+      fixture.componentInstance.reopenTurnstileModal();
+      fixture.detectChanges();
+      TestBed.tick();
+      expect(document.activeElement).toBe(dialog);
 
       fixture.componentInstance.retryTurnstileChallenge();
       fixture.detectChanges();
