@@ -1,6 +1,7 @@
 ---
 id: settings
 title: Configurações em Tempo Real
+description: Ajuste em tempo real cooldowns, supressão de alertas, modelos de IA e nível de log do ZeroMTTR, sem reiniciar contêineres.
 slug: /settings
 ---
 

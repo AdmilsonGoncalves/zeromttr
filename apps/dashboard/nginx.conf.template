@@ -1,8 +1,19 @@
+# Public scheme as seen by the visitor (Traefik terminates TLS and forwards X-Forwarded-Proto)
+map $http_x_forwarded_proto $zeromttr_public_scheme {
+    default $scheme;
+    https https;
+}
+
 server {
     listen 80;
     server_name _;
     root /usr/share/nginx/html;
     index index.html;
+
+    # Runtime placeholders in index.html (text/html only), resolved for every location that serves it
+    sub_filter '__ZEROMTTR_DOCS_DOMAIN__' '${ZEROMTTR_DOCS_DOMAIN}';
+    sub_filter '__ZEROMTTR_PUBLIC_ORIGIN__' '$zeromttr_public_scheme://$http_host';
+    sub_filter_once off;
 
     resolver 127.0.0.11 valid=10s ipv6=off;
 
@@ -40,9 +51,27 @@ server {
     }
 
     location = /index.html {
-        sub_filter '__ZEROMTTR_DOCS_DOMAIN__' '${ZEROMTTR_DOCS_DOMAIN}';
-        sub_filter_once on;
         add_header Cache-Control "no-cache" always;
+    }
+
+    # Signed decision pages (opened from the e-mail link) are never indexed. Location matching uses the
+    # normalized path, so encoded variants such as /%64ecision/... are covered; the optional ";..." accepts
+    # matrix parameters, which the Angular router still routes to decision/:id. index.html is served in place
+    # (no internal redirect), so the header cannot be dropped. The regex is quoted because ';' ends a directive.
+    location ~ "^/decision(?:;[^/]*)?/" {
+        add_header Cache-Control "no-cache" always;
+        add_header X-Robots-Tag "noindex, nofollow" always;
+        try_files /index.html =404;
+    }
+
+    # Domain-agnostic robots.txt / sitemap.xml (never the SPA fallback); /decision/ stays crawlable so its
+    # X-Robots-Tag noindex is seen. $http_host keeps a non-default port (e.g. localhost:4200 locally).
+    location = /robots.txt {
+        return 200 "User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: $zeromttr_public_scheme://$http_host/sitemap.xml\n";
+    }
+
+    location = /sitemap.xml {
+        return 200 '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>$zeromttr_public_scheme://$http_host/</loc></url>\n</urlset>\n';
     }
 
     location / {

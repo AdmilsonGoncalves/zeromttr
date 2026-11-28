@@ -1,6 +1,7 @@
 ---
 id: war-room
 title: Using the War Room
+description: Guide to the ZeroMTTR War Room with real-time status, incident timeline, telemetry, technical evidence and the remediation panel.
 slug: /war-room
 ---
 

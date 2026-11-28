@@ -1,6 +1,7 @@
 ---
 id: introduction
 title: Bienvenido a ZeroMTTR
+description: Conozca ZeroMTTR, la plataforma open-source que investiga incidentes, propone un Pull Request de corrección y pide aprobación humana por e-mail.
 slug: /
 ---
 

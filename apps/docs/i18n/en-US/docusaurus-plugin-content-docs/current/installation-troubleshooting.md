@@ -1,6 +1,7 @@
 ---
 id: installation-troubleshooting
 title: Local Setup & Troubleshooting
+description: Install ZeroMTTR locally with Node.js, pnpm and Docker Compose, and fix the most common setup problems.
 slug: /installation-troubleshooting
 ---
 

@@ -38,7 +38,7 @@ Crear los archivos de configuración para el stack LGTM y OpenTelemetry Collecto
 | Archivo | Requisito Técnico |
 | :--- | :--- |
 | `datasources.yaml` | Configurar Prometheus (`uid: prometheus-datasource` con `exemplarTraceIdDestinations` apuntando a Tempo), Loki (con `derivedFields` extrayendo `trace_id`) y Tempo (`tracesToMetrics` y `tracesToLogs`). |
-| `docker-compose.yml` | Entorno local con healthchecks para Prometheus (debe iniciarse con `--config.file=/etc/prometheus/prometheus.yml --web.enable-remote-write-receiver --enable-feature=exemplar-storage` para retener los ejemplares `trace_id`), Loki, Tempo, Grafana y PostgreSQL; incluir los servicios `mcp-server`, `orchestrator`, `target-app-demo` (`api-pagamentos-core`) y `dashboard` (puerto `4200:80` y `NGINX_ENVSUBST_FILTER=^DASHBOARD_API_TOKEN$`). |
+| `docker-compose.yml` | Entorno local con healthchecks para Prometheus (debe iniciarse con `--config.file=/etc/prometheus/prometheus.yml --web.enable-remote-write-receiver --enable-feature=exemplar-storage` para retener los ejemplares `trace_id`), Loki, Tempo, Grafana y PostgreSQL; incluir los servicios `mcp-server`, `orchestrator`, `target-app-demo` (`api-pagamentos-core`) y `dashboard` (puerto `4200:80` y `NGINX_ENVSUBST_FILTER=^(DASHBOARD_API_TOKEN\|ZEROMTTR_DOCS_DOMAIN)$`). |
 | `otel-collector-config.yaml` | **Enmascaramiento de PII en Logs mediante `transform` (OTTL) + mapeo de `service` en Loki:** debe configurar el procesador **`transform`** en el pipeline de `logs` utilizando las funciones OTTL `replace_pattern(log.body, ...)` y `replace_all_patterns(log.attributes, "value", ...)` para enmascarar de forma determinista **CPF**, **CNPJ**, **Clave PIX / Correo electrónico** y tokens **Bearer / JWT** antes de exportar a Loki, además de mapear `resource.attributes["service.name"]` a la etiqueta de stream `service` en Loki (véase §3.2). |
 | `tempo-config.yaml` | Receptores OTLP gRPC (`4317`) y HTTP (`4318`) con búsqueda TraceQL habilitada. |
 
@@ -493,7 +493,7 @@ service:
 ---
 
 ### 3.3 `apps/dashboard/nginx.conf.template` (Inyecta el `DASHBOARD_API_TOKEN` Segregado)
-> **Regla crítica del entrypoint de `nginx:alpine`:** Debe definir `ENV NGINX_ENVSUBST_FILTER=^DASHBOARD_API_TOKEN$` en el `Dockerfile` de `apps/dashboard` (y en `environment:` de `docker-compose.yml` / `docker-compose.prod.yml`) para que `/docker-entrypoint.d/20-envsubst-on-templates.sh` sustituya **únicamente** `${DASHBOARD_API_TOKEN}` y deje intactas las variables nativas de Nginx (`$host`, `$remote_addr`, `$uri`).
+> **Regla crítica del entrypoint de `nginx:alpine`:** Debe definir `ENV NGINX_ENVSUBST_FILTER=^(DASHBOARD_API_TOKEN|ZEROMTTR_DOCS_DOMAIN)$` en el `Dockerfile` de `apps/dashboard` (la imagen ya lo incluye; los servicios de `docker-compose.yml` / `docker-compose.prod.yml` lo heredan) para que `/docker-entrypoint.d/20-envsubst-on-templates.sh` sustituya **únicamente** `${DASHBOARD_API_TOKEN}` y `${ZEROMTTR_DOCS_DOMAIN}` y deje intactas las variables nativas de Nginx (`$host`, `$remote_addr`, `$uri`).
 
 ```nginx
 server {
@@ -527,6 +527,14 @@ server {
     }
 }
 ```
+
+### 3.4 SEO del Dashboard y Host del Manual
+> El fragmento de la §3.3 muestra solo el proxy `/api/*`; la fuente de verdad es `apps/dashboard/nginx.conf.template`.
+
+- **Origen público sin dominio fijo:** `index.html` usa el marcador `__ZEROMTTR_PUBLIC_ORIGIN__` en `canonical`, `og:url`, `og:image` y `twitter:image`. Nginx lo sustituye (`sub_filter_once off`) por `$zeromttr_public_scheme://$http_host`, donde el esquema proviene de `X-Forwarded-Proto` (el proxy de borde — Traefik — **debe** enviarlo como `https`; sin él las URL salen con `http://`).
+- **`/robots.txt` y `/sitemap.xml`:** los responde el propio Nginx a partir del host de la petición (nunca el fallback de la SPA); robots solo bloquea `/api/`.
+- **`/decision/:id`:** recibe `X-Robots-Tag: noindex, nofollow` en una `location ~ ^/decision(?:;[^/]*)?/` que sirve `index.html` en su propio contexto (sin redirect interno). Como el emparejamiento de `location` usa la ruta normalizada, las variantes codificadas (`/%64ecision/...`) también quedan cubiertas, y el tramo opcional `;...` cubre los parámetros de matriz (`/decision;view=compact/...`), que el router de Angular sigue enviando a `decision/:id`. Las directivas `sub_filter` están a nivel de `server`, por lo que aplican a todas las rutas que sirven `index.html`. La ruta **no** se incluye en el `Disallow` de robots; de lo contrario el crawler nunca vería el `noindex`.
+- **Host del manual:** `ZEROMTTR_DOCS_DOMAIN` (por defecto `docs.<ZEROMTTR_DOMAIN>`) define la ruta de Traefik y el enlace del dashboard. El despliegue de referencia usa `docs-zeromttr.agjworks.com`, ya que el Universal SSL gratuito de Cloudflare no cubre subdominios de 2º nivel. Las URL propias del manual (canonical, hreflang, sitemaps, `robots.txt`, `og:image`) se fijan en el **build** de la imagen `apps/docs` mediante `--build-arg ZEROMTTR_DOCS_URL=https://<host del manual>`.
 
 ---
 

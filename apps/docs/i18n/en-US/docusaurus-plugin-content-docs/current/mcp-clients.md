@@ -1,6 +1,7 @@
 ---
 id: mcp-clients
 title: MCP Client Integration
+description: Use Claude Code, Claude Desktop, Cursor or MCP Inspector with the ZeroMTTR MCP tools to investigate incidents yourself.
 slug: /mcp-clients
 ---
 

@@ -5,7 +5,7 @@ RUN npm install -g pnpm@12.23.0
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml tsconfig.base.json nx.json ./
 COPY apps/docs ./apps/docs
 
-ARG ZEROMTTR_DOCS_URL="https://docs.zeromttr.agjworks.com"
+ARG ZEROMTTR_DOCS_URL="https://docs-zeromttr.agjworks.com"
 ARG PUBLIC_DASHBOARD_URL="https://zeromttr.agjworks.com"
 ENV ZEROMTTR_DOCS_URL=${ZEROMTTR_DOCS_URL}
 ENV PUBLIC_DASHBOARD_URL=${PUBLIC_DASHBOARD_URL}
