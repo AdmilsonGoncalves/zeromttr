@@ -55,9 +55,10 @@ server {
     }
 
     # Signed decision pages (opened from the e-mail link) are never indexed. Location matching uses the
-    # normalized path, so encoded variants such as /%64ecision/... are covered, and index.html is served in
-    # place (no internal redirect), so the header cannot be dropped.
-    location ^~ /decision/ {
+    # normalized path, so encoded variants such as /%64ecision/... are covered; the optional ";..." accepts
+    # matrix parameters, which the Angular router still routes to decision/:id. index.html is served in place
+    # (no internal redirect), so the header cannot be dropped. The regex is quoted because ';' ends a directive.
+    location ~ "^/decision(?:;[^/]*)?/" {
         add_header Cache-Control "no-cache" always;
         add_header X-Robots-Tag "noindex, nofollow" always;
         try_files /index.html =404;

@@ -52,9 +52,30 @@ describe('dashboard SEO & social metadata', () => {
     const nginx = read('nginx.conf.template');
     // Location matching uses the normalized path, so /%64ecision/... is covered too; index.html is served in
     // place (no internal redirect), so the header is never dropped
-    expect(nginx).toMatch(
-      /location \^~ \/decision\/ \{[\s\S]*?add_header X-Robots-Tag "noindex, nofollow" always;[\s\S]*?try_files \/index\.html =404;/
-    );
+    const decisionLocation =
+      /location ~ "([^"]+)" \{[^}]*?add_header X-Robots-Tag "noindex, nofollow" always;[^}]*?try_files \/index\.html =404;/.exec(
+        nginx
+      );
+    // Quoted: an unquoted ';' in the regex would end the directive and nginx would refuse to start
+    expect(decisionLocation, 'quoted decision location with noindex').not.toBeNull();
+    const decisionPattern = new RegExp(decisionLocation?.[1] ?? '(?!)');
+    // The Angular router reads ";key=value" as matrix parameters, so /decision;view=compact/x still opens decision/:id
+    for (const path of [
+      '/decision/example',
+      '/decision;view=compact/example',
+      '/decision;a=1;b=2/x'
+    ]) {
+      expect(decisionPattern.test(path), path).toBe(true);
+    }
+    for (const path of [
+      '/',
+      '/index.html',
+      '/decisions/example',
+      '/api/decision/example',
+      '/x/decision/y'
+    ]) {
+      expect(decisionPattern.test(path), path).toBe(false);
+    }
     expect(nginx).not.toContain('map $request_uri $zeromttr_robots_tag');
     // Placeholders are resolved at server level so the decision location gets them as well
     const serverPreamble = nginx.slice(nginx.indexOf('server {'), nginx.search(/^\s+location /m));
