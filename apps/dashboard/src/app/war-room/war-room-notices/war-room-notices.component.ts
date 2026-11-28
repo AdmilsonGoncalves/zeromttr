@@ -81,7 +81,9 @@ export class WarRoomNoticesComponent implements OnDestroy {
 
   private readonly turnstileHostSignal = signal<HTMLElement | null>(null);
   private readonly turnstileDialogSignal = signal<HTMLElement | null>(null);
+  private readonly turnstileNoticeSignal = signal<HTMLElement | null>(null);
   private focusBeforeModal: HTMLElement | null = null;
+  private focusRestorePending = false;
   private turnstileWidgetId: string | null = null;
   private currentWidgetSize: 'compact' | 'normal' | null = null;
   private lastResetTrigger = 0;
@@ -93,6 +95,11 @@ export class WarRoomNoticesComponent implements OnDestroy {
   @ViewChild('turnstileContainer')
   set turnstileContainer(ref: ElementRef<HTMLElement> | undefined) {
     this.turnstileHostSignal.set(ref?.nativeElement ?? null);
+  }
+
+  @ViewChild('turnstileNotice')
+  set turnstileNotice(ref: ElementRef<HTMLElement> | undefined) {
+    this.turnstileNoticeSignal.set(ref?.nativeElement ?? null);
   }
 
   @ViewChild('turnstileDialog')
@@ -148,21 +155,30 @@ export class WarRoomNoticesComponent implements OnDestroy {
     });
 
     // Keyboard focus follows the modal: moved into it when it opens and restored when it closes
+    // (falling back to the compact notice's reopen button when the captured element is gone or was <body>)
     afterRenderEffect(() => {
       const dialog = this.turnstileModalOpenSignal() ? this.turnstileDialogSignal() : null;
+      const notice = this.turnstileNoticeSignal();
       if (dialog) {
         if (!dialog.contains(globalThis.document?.activeElement ?? null)) {
           const active = globalThis.document?.activeElement;
           this.focusBeforeModal = active instanceof HTMLElement ? active : null;
+          this.focusRestorePending = true;
           dialog.focus();
         }
         return;
       }
-      const previous = this.focusBeforeModal;
-      this.focusBeforeModal = null;
-      if (previous?.isConnected) {
-        previous.focus();
+      if (!this.focusRestorePending) {
+        return;
       }
+      const previous = this.focusBeforeModal;
+      this.focusRestorePending = false;
+      this.focusBeforeModal = null;
+      if (previous?.isConnected && previous !== globalThis.document?.body) {
+        previous.focus();
+        return;
+      }
+      notice?.querySelector<HTMLElement>('button')?.focus();
     });
 
     if (typeof globalThis.window?.addEventListener === 'function') {

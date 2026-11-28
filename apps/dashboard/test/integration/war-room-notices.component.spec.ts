@@ -312,6 +312,46 @@ describe('WarRoomNoticesComponent (TestBed)', () => {
     }
   });
 
+  it('should_move_focus_to_reopen_button_when_dismissing_modal_without_a_restorable_focus_target', () => {
+    let capturedOptions: { 'error-callback'?: () => void } | undefined;
+    window.turnstile = {
+      render: vi.fn((_host: HTMLElement, options) => {
+        capturedOptions = options;
+        return 'widget-fallback';
+      }),
+      reset: vi.fn(),
+      remove: vi.fn()
+    };
+    (document.activeElement as HTMLElement | null)?.blur();
+    const fixture = createDashboardFixture(WarRoomNoticesComponent, {
+      providers: [{ provide: I18nService, useValue: i18n }]
+    });
+    fixture.componentRef.setInput('turnstileSiteKey', '0x4AAAAAA');
+    fixture.detectChanges();
+    TestBed.tick();
+    expect(document.activeElement).toBe(document.body);
+
+    capturedOptions?.['error-callback']?.();
+    fixture.detectChanges();
+    TestBed.tick();
+    const dialog = (fixture.nativeElement as HTMLElement).querySelector('[role="dialog"]')
+      ?.firstElementChild as HTMLElement;
+    expect(document.activeElement).toBe(dialog);
+
+    dialog.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    );
+    fixture.detectChanges();
+    TestBed.tick();
+    const reopenButton = (fixture.nativeElement as HTMLElement).querySelector(
+      '[role="status"] button'
+    );
+    expect(reopenButton).not.toBeNull();
+    expect(document.activeElement).toBe(reopenButton);
+
+    fixture.destroy();
+  });
+
   it('should_render_widget_into_current_host_when_host_is_recreated_while_script_is_loading', () => {
     const appendedScripts: HTMLScriptElement[] = [];
     const appendSpy = vi
