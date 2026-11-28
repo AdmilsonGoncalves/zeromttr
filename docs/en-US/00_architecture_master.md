@@ -64,8 +64,10 @@ flowchart TD
     ORCH <-->|"2. Uses MCP EYES (Fetches Metrics, Trace, PII-Free Logs & Git Diff)"| MCP["MCP Server (8 Deterministic Tools)"]
     ORCH <-->|"3. Sends audited evidence (structured PII masked) to the BRAIN to diagnose & generate Patch"| IA["LLM Provider (The Brain / ReasoningPort)"]
     ORCH -->|"4. Uses MCP HANDS (Requests hotfix/* branch, PR & Email)"| MCP
-    MCP -->|"5. Opens PR on GitHub + Sends Post-Mortem Email"| GOV(["War Room Dashboard & On-Call Engineer (Human Approval)"])
-    ORCH -.->|"Real-Time SSE Stream"| GOV
+    MCP -->|"5a. Opens the hotfix/* PR (triggers the branch CI)"| GH["GitHub (Target Repository + CI)"]
+    MCP -->|"5b. Sends the Post-Mortem Email with HMAC links"| ONCALL(["On-Call Engineer (Human Approval)"])
+    ONCALL -->|"6. Approves or rejects via the /decision/:id link (HMAC signature)"| ORCH
+    ORCH -.->|"Real-Time SSE Stream"| DASH(["War Room Dashboard"])
 ```
 
 ### 2.3 Measurable Operational Indicators (KPIs)
@@ -184,6 +186,7 @@ flowchart TD
         DASH["War Room Dashboard (Angular + Nginx Proxy w/ DASHBOARD_API_TOKEN)"]
         ORCH["Orchestrator (Webhook + State Machine + PiiPromptGuard + SSE)"]
         MCP["MCP Server (8 Tools + FinOps Telemetry)"]
+        DOCS["Multilingual Manual (Docusaurus + Nginx)"]
     end
 
     subgraph External["External APIs"]
@@ -203,6 +206,7 @@ flowchart TD
     MCP -->|"POST /api/annotations"| GRAF
     MCP <-->|"Compare Diff healthy-version...buggy-version & Create PR"| GH
     MCP -->|"POST /emails"| RS
+    DASH -.->|"Link to the manual"| DOCS
 ```
 
 ### 5.5 Incident State Machine
@@ -211,17 +215,25 @@ stateDiagram-v2
     direction TB
     [*] --> RECEIVED: Grafana Webhook (202 Accepted)
     RECEIVED --> INVESTIGATING: Fingerprint deduplication
+    RECEIVED --> FAILED: Pipeline error / processing timed out
     INVESTIGATING --> ENRICHING: OTel collection complete (PromQL + Tempo + Loki)
     INVESTIGATING --> FAILED: No evidence / critical error
     ENRICHING --> REMEDIATING: Real diff healthy-version...buggy-version inspected in target repo
+    ENRICHING --> FAILED: Pipeline error / processing timed out
     REMEDIATING --> AWAITING_PR: Patch validated by PiiPromptGuard & hotfix/* branch created
+    REMEDIATING --> FAILED: Pipeline error / processing timed out
     AWAITING_PR --> NOTIFIED: Pull Request opened in target repo
     AWAITING_PR --> FAILED: Timeout / GitHub API error
     NOTIFIED --> RESOLVED: Human approval (email-exclusive HMAC or authorized simulation)
     NOTIFIED --> REJECTED: Human rejection (email-exclusive HMAC or authorized simulation)
+    NOTIFIED --> FAILED: Decision expired (DECISION_TTL_SECONDS)
     RESOLVED --> [*]
     REJECTED --> [*]
     FAILED --> [*]
+    note right of FAILED
+        A demo reset also moves
+        any open state to FAILED
+    end note
 ```
 
 > [!NOTE]
