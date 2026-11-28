@@ -13,13 +13,14 @@ ZeroMTTR enforces **Human-in-the-Loop** governance: automation accelerates inves
 ```mermaid
 sequenceDiagram
     participant O as ZeroMTTR
-    participant GH as GitHub CI
+    participant GH as GitHub (target repository)
     participant E as On-Call Engineer
-    O->>GH: Opens hotfix PR against release branch
-    GH-->>O: Runs automated test suite (CI Gate)
+    O->>GH: Opens hotfix PR against the release branch
+    Note over GH: The target repository CI validates the PR and comments the result (not reported back to ZeroMTTR)
     O->>E: Sends Post-Mortem email with signed links
-    E->>O: Opens decision page and confirms Approve or Reject
-    O-->>E: Records decision, annotates Grafana, closes incident
+    E->>GH: (Optional) Reviews the PR and the CI result
+    E->>O: Opens the decision page and confirms Approve or Reject
+    O-->>E: Records the decision, annotates Grafana, closes the incident
 ```
 
 ## What's in the Post-Mortem Email

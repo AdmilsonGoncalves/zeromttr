@@ -73,7 +73,6 @@ flowchart TD
     UC_PR --> UC_NOT
 
     %% External Integrations
-    UC_RCA <--> LLM
     UC_DIFF <--> GH
     UC_ANN --> GRAF
     UC_PR <--> LLM
@@ -90,7 +89,7 @@ flowchart TD
 
 Represents the complete chronological interaction across containers and external APIs, highlighting:
 1. PII masking in the log body (`transform` OTTL in the Collector) **before** storage in Loki;
-2. Deterministic validation by **`PiiPromptGuard`** **before** sending the prompt to Gemini;
+2. Deterministic validation by **`PiiPromptGuard`** **before** sending the prompt to the LLM provider;
 3. Inspection of real tags `v2.14.7...v2.14.8` (`apps/target-app-demo`) and opening the PR against branch `release/target-v2.14.8` in repository `AdmilsonGoncalves/zeromttr`;
 4. Segregation between `GRAFANA_WEBHOOK_TOKEN` and `DASHBOARD_API_TOKEN`, keeping the **HMAC `decisionToken` restricted exclusively to the email sent by Resend** (never exposed in SSE or `GET /api/incidents/:id`).
 
@@ -144,10 +143,10 @@ sequenceDiagram
 
     Note over ORCH,EXT: Phase 5 — Patch Synthesis, Grafana Annotation, and PR Creation
     ORCH-->>UI: SSE event: incident.transition (REMEDIATING)
-    ORCH->>MCP: CallTool: annotate_grafana_incident (tag: aiops-remediation)
-    MCP->>LGTM: POST /api/annotations
     ORCH->>EXT: ReasoningPort (LLM Provider): synthesizes RCA + generates patch (records reasoningSource="llm")
     EXT-->>ORCH: Fixed code (patch)
+    ORCH->>MCP: CallTool: annotate_grafana_incident (tag: aiops-remediation)
+    MCP->>LGTM: POST /api/annotations
     ORCH-->>UI: SSE event: incident.rca (Evidence 4/4, Blast Radius, PiiGuardAudit, reasoningSource)
     ORCH-->>UI: SSE event: incident.transition (AWAITING_PR)
     ORCH->>MCP: CallTool: create_remediation_pr (incident_id, file_path, patched_content, blob_sha, title, rca_markdown, reasoning_source)
@@ -333,6 +332,8 @@ classDiagram
     class SqliteSettingsRepository
     class McpClientAdapter
     class GeminiReasoningAdapter
+    class AnthropicReasoningAdapter
+    class OpenAiCompatibleReasoningAdapter
     class DeterministicFallbackReasoningAdapter
     class HttpTargetStatusAdapter
     class PrometheusTargetStatusAdapter
@@ -358,6 +359,8 @@ classDiagram
     SqliteSettingsRepository ..|> SettingsRepositoryPort
     McpClientAdapter ..|> ToolsPort
     GeminiReasoningAdapter ..|> ReasoningPort
+    AnthropicReasoningAdapter ..|> ReasoningPort
+    OpenAiCompatibleReasoningAdapter ..|> ReasoningPort
     DeterministicFallbackReasoningAdapter ..|> ReasoningPort
     HttpTargetStatusAdapter ..|> TargetStatusPort
     PrometheusTargetStatusAdapter ..|> TargetStatusPort
@@ -489,6 +492,7 @@ flowchart TD
         subgraph External_Network["2A. External Docker Network: traefik_default (TRAEFIK_NETWORK_NAME)"]
             TRAEFIK["Traefik Reverse Proxy (Let's Encrypt TLS :443)"]
             DASH["zeromttr-dashboard (Nginx :80 + Angular SPA)"]
+            DOCS["zeromttr-docs (Nginx :80 + Docusaurus Manual)"]
         end
 
         subgraph Internal_Network["2B. Isolated Docker Network: aiops-net (expose: only)"]
@@ -513,6 +517,7 @@ flowchart TD
     USER -->|"HTTPS (public domain)"| CF
     CF -->|"HTTPS"| TRAEFIK
     TRAEFIK -->|"HTTP :80 (X-Accel-Buffering: no)"| DASH
+    TRAEFIK -->|"HTTP :80 (manual host)"| DOCS
     DASH -->|"Proxy /api/* + Bearer DASHBOARD_API_TOKEN"| ORCH
 
     ORCH <-->|"MCP Streamable HTTP (:8000 + MCP_AUTH_TOKEN)"| MCP

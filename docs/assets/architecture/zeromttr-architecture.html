@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ZeroMTTR Architecture</title>
+<style>
+  :root {
+    --bg: #020617;
+    --grid: #0b1328;
+    --panel: #0f172a;
+    --stroke: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --dim: #64748b;
+    --cyan: #22d3ee;
+    --amber: #f59e0b;
+    --green: #34d399;
+    --violet: #a78bfa;
+    --arrow: #94a3b8;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+  body { font-family: "Inter", "Noto Sans", "Segoe UI", system-ui, sans-serif; }
+  svg { display: block; width: 100vw; height: 100vh; }
+  text { fill: var(--text); }
+  .mono { font-family: "JetBrains Mono", "Noto Sans Mono", ui-monospace, monospace; }
+  .muted { fill: var(--muted); }
+  .dim { fill: var(--dim); }
+  .box { fill: var(--panel); stroke: var(--stroke); stroke-width: 2; }
+  .box-cyan { stroke: var(--cyan); }
+  .box-amber { stroke: var(--amber); }
+  .box-green { stroke: var(--green); }
+  .box-violet { stroke: var(--violet); }
+  .chip { stroke-width: 1.5; }
+  .arrow { stroke: var(--arrow); stroke-width: 2.5; fill: none; marker-end: url(#head); }
+  .arrow-cyan { stroke: var(--cyan); marker-end: url(#head-cyan); }
+  .lbl { fill: var(--muted); font-size: 17px; }
+  .step-num { fill: var(--cyan); font-weight: 700; }
+  [data-step] { transition: opacity 380ms ease; }
+  .is-hidden { opacity: 0; }
+  @media (prefers-reduced-motion: reduce) { [data-step] { transition: none; } }
+  #hint {
+    position: fixed; left: 16px; bottom: 12px; color: var(--dim);
+    font: 13px/1.4 ui-monospace, monospace; transition: opacity 400ms ease;
+  }
+  #hint.gone { opacity: 0; }
+</style>
+</head>
+<body>
+<svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid meet" role="img" aria-labelledby="slide-title">
+  <defs>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="var(--grid)" stroke-width="1" />
+    </pattern>
+    <marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="var(--arrow)" />
+    </marker>
+    <marker id="head-cyan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="var(--cyan)" />
+    </marker>
+  </defs>
+
+  <rect width="1920" height="1080" fill="var(--bg)" />
+  <rect width="1920" height="1080" fill="url(#grid)" />
+  <rect width="1920" height="8" fill="var(--cyan)" />
+
+  <!-- Title (always visible) -->
+  <text id="slide-title" x="60" y="80" font-size="46" font-weight="800">
+    <tspan fill="var(--cyan)">ZeroMTTR</tspan><tspan font-size="34" font-weight="600" data-es=" — de la alerta a un PR de hotfix revisable, de forma autónoma" data-pt=" — do alerta ao PR de hotfix revisável, de forma autônoma"> — alert to a reviewable hotfix PR, autonomously</tspan>
+  </text>
+  <text x="60" y="122" font-size="21" class="muted" data-es="AIOps open source · self-hosted · funciona con cualquier servicio OpenTelemetry + Git" data-pt="AIOps open-source · self-hosted · funciona com qualquer serviço OpenTelemetry + Git">Open-source AIOps · self-hosted · works with any OpenTelemetry + Git service</text>
+  <text x="1860" y="80" font-size="18" text-anchor="end" class="dim" data-es="Track Logística y Automatización" data-pt="Trilha Logística &amp; Automação">Logistics &amp; Automation track</text>
+
+  <!-- STEP 0: monitored side -->
+  <g data-step="0">
+    <rect class="box" x="60" y="190" width="380" height="110" rx="14" />
+    <text x="84" y="228" font-size="24" font-weight="700" data-es="Servicio monitoreado" data-pt="Serviço monitorado">Monitored service</text>
+    <text x="84" y="258" font-size="19" class="muted" data-es="Cualquier app con OpenTelemetry" data-pt="Qualquer app com OpenTelemetry">Any app emitting OpenTelemetry</text>
+    <text x="84" y="284" font-size="16" class="dim mono" data-demo-only="true">demo: api-pagamentos-core</text>
+
+    <path class="arrow" d="M250 300V346" />
+    <text x="262" y="330" class="lbl mono">OTLP</text>
+
+    <rect class="box box-amber" x="60" y="350" width="380" height="130" rx="14" />
+    <text x="84" y="388" font-size="24" font-weight="700">OTel Collector</text>
+    <rect class="chip" x="80" y="402" width="340" height="30" rx="8" fill="rgba(245,158,11,0.12)" stroke="var(--amber)" />
+    <text x="250" y="423" font-size="15" font-weight="700" text-anchor="middle" fill="var(--amber)" data-es="BARRERA 1 · PII ENMASCARADA" data-pt="BARREIRA 1 · PII MASCARADA NA BORDA">BARRIER 1 · PII MASKED AT THE EDGE</text>
+    <text x="84" y="462" font-size="18" class="muted" data-es="transform OTTL en los logs" data-pt="transform OTTL no corpo dos logs">OTTL transform on log bodies</text>
+
+    <path class="arrow" d="M250 480V526" />
+
+    <rect class="box" x="60" y="530" width="380" height="110" rx="14" />
+    <text x="84" y="568" font-size="24" font-weight="700" data-es="Stack LGTM" data-pt="Stack LGTM">LGTM stack</text>
+    <text x="84" y="598" font-size="19" class="muted">Prometheus · Loki · Tempo</text>
+    <text x="84" y="622" font-size="16" class="dim" data-es="métricas · logs · traces" data-pt="métricas · logs · traces">metrics · logs · traces</text>
+
+    <path class="arrow" d="M250 640V686" />
+
+    <rect class="box" x="60" y="690" width="380" height="100" rx="14" />
+    <text x="84" y="728" font-size="24" font-weight="700">Grafana Alerting</text>
+    <text x="84" y="760" font-size="19" class="muted" data-es="regla de anomalía → webhook" data-pt="regra de anomalia dispara webhook">anomaly rule fires a webhook</text>
+  </g>
+
+  <!-- STEP 1: orchestrator -->
+  <g data-step="1">
+    <path class="arrow arrow-cyan" d="M440 740H536" />
+    <text x="448" y="728" class="lbl"><tspan class="step-num">①</tspan><tspan data-es=" alerta" data-pt=" alerta"> alert</tspan></text>
+
+    <rect class="box box-cyan" x="540" y="420" width="640" height="360" rx="16" />
+    <text x="566" y="462" font-size="30" font-weight="800" data-es="Orquestador" data-pt="Orquestrador">Orchestrator</text>
+    <text x="566" y="492" font-size="19" class="muted" data-es="Núcleo hexagonal · estados deterministas · SSE en vivo" data-pt="Núcleo hexagonal · estados determinísticos · SSE ao vivo">Hexagonal core · deterministic state machine · live SSE</text>
+
+    <g class="mono" font-size="13" font-weight="700">
+      <rect class="chip" x="566" y="508" width="78" height="26" rx="6" fill="rgba(34,211,238,0.08)" stroke="var(--stroke)" />
+      <text x="605" y="526" text-anchor="middle" class="muted">RECEIVED</text>
+      <text x="653" y="526" class="dim">›</text>
+      <rect class="chip" x="664" y="508" width="117" height="26" rx="6" fill="rgba(34,211,238,0.08)" stroke="var(--stroke)" />
+      <text x="722" y="526" text-anchor="middle" class="muted">INVESTIGATING</text>
+      <text x="790" y="526" class="dim">›</text>
+      <rect class="chip" x="801" y="508" width="86" height="26" rx="6" fill="rgba(34,211,238,0.08)" stroke="var(--stroke)" />
+      <text x="844" y="526" text-anchor="middle" class="muted">ENRICHING</text>
+      <text x="896" y="526" class="dim">›</text>
+      <rect class="chip" x="907" y="508" width="102" height="26" rx="6" fill="rgba(34,211,238,0.08)" stroke="var(--stroke)" />
+      <text x="958" y="526" text-anchor="middle" class="muted">REMEDIATING</text>
+      <text x="1018" y="526" class="dim">›</text>
+
+      <rect class="chip" x="566" y="544" width="102" height="26" rx="6" fill="rgba(34,211,238,0.08)" stroke="var(--stroke)" />
+      <text x="617" y="562" text-anchor="middle" class="muted">AWAITING_PR</text>
+      <text x="677" y="562" class="dim">›</text>
+      <rect class="chip" x="688" y="544" width="78" height="26" rx="6" fill="rgba(34,211,238,0.08)" stroke="var(--stroke)" />
+      <text x="727" y="562" text-anchor="middle" class="muted">NOTIFIED</text>
+      <text x="775" y="562" class="dim">›</text>
+      <rect class="chip" x="786" y="544" width="78" height="26" rx="6" fill="rgba(52,211,153,0.12)" stroke="var(--green)" />
+      <text x="825" y="562" text-anchor="middle" fill="var(--green)">RESOLVED</text>
+    </g>
+  </g>
+
+  <!-- STEP 2: MCP -->
+  <g data-step="2">
+    <rect class="box box-violet" x="540" y="160" width="640" height="190" rx="16" />
+    <text x="566" y="200" font-size="26" font-weight="800">MCP server<tspan font-size="19" font-weight="500" class="muted" data-es=" · 8 herramientas deterministas, contrato abierto" data-pt=" · 8 ferramentas determinísticas, contrato aberto"> · 8 deterministic tools, open contract</tspan></text>
+
+    <text x="566" y="276" font-size="15" font-weight="800" fill="var(--cyan)" data-es="OJOS" data-pt="OLHOS">EYES</text>
+    <g font-size="17">
+      <rect class="chip" x="634" y="254" width="80" height="34" rx="8" fill="rgba(34,211,238,0.08)" stroke="var(--cyan)" />
+      <text x="674" y="277" text-anchor="middle">PromQL</text>
+      <rect class="chip" x="720" y="254" width="126" height="34" rx="8" fill="rgba(34,211,238,0.08)" stroke="var(--cyan)" />
+      <text x="783" y="277" text-anchor="middle" data-es="Trace Tempo" data-pt="Trace Tempo">Tempo trace</text>
+      <rect class="chip" x="852" y="254" width="90" height="34" rx="8" fill="rgba(34,211,238,0.08)" stroke="var(--cyan)" />
+      <text x="897" y="277" text-anchor="middle">TraceQL</text>
+      <rect class="chip" x="948" y="254" width="108" height="34" rx="8" fill="rgba(34,211,238,0.08)" stroke="var(--cyan)" />
+      <text x="1002" y="277" text-anchor="middle" data-es="Logs Loki" data-pt="Logs Loki">Loki logs</text>
+      <rect class="chip" x="1062" y="254" width="98" height="34" rx="8" fill="rgba(34,211,238,0.08)" stroke="var(--cyan)" />
+      <text x="1111" y="277" text-anchor="middle" data-es="Diff Git" data-pt="Diff Git">Git diff</text>
+    </g>
+
+    <text x="566" y="324" font-size="15" font-weight="800" fill="var(--violet)" data-es="MANOS" data-pt="MÃOS">HANDS</text>
+    <g font-size="17">
+      <rect class="chip" x="640" y="302" width="108" height="34" rx="8" fill="rgba(167,139,250,0.10)" stroke="var(--violet)" />
+      <text x="694" y="325" text-anchor="middle" data-es="PR hotfix" data-pt="PR hotfix">Hotfix PR</text>
+      <rect class="chip" x="754" y="302" width="191" height="34" rx="8" fill="rgba(167,139,250,0.10)" stroke="var(--violet)" />
+      <text x="849" y="325" text-anchor="middle" data-es="Anotación Grafana" data-pt="Anotação Grafana">Grafana annotation</text>
+      <rect class="chip" x="951" y="302" width="191" height="34" rx="8" fill="rgba(167,139,250,0.10)" stroke="var(--violet)" />
+      <text x="1046" y="325" text-anchor="middle" data-es="E-mail post-mortem" data-pt="E-mail post-mortem">Post-mortem e-mail</text>
+    </g>
+
+    <path class="arrow arrow-cyan" d="M860 418V354" marker-start="url(#head-cyan)" />
+    <text x="874" y="392" class="lbl"><tspan class="step-num">②</tspan><tspan data-es=" llamadas a herramientas · Streamable HTTP" data-pt=" chamadas de ferramentas · Streamable HTTP"> tool calls · Streamable HTTP</tspan></text>
+
+    <path class="arrow" d="M540 255H496V585H444" />
+    <text transform="translate(484 420) rotate(-90)" text-anchor="middle" class="lbl mono" font-size="15">PromQL · LogQL · TraceQL</text>
+  </g>
+
+  <!-- STEP 3: privacy guard, FinOps, LLM -->
+  <g data-step="3">
+    <rect class="box box-amber" x="560" y="600" width="300" height="160" rx="12" />
+    <text x="580" y="632" font-size="21" font-weight="800">PiiPromptGuard</text>
+    <rect class="chip" x="580" y="644" width="260" height="26" rx="7" fill="rgba(245,158,11,0.12)" stroke="var(--amber)" />
+    <text x="710" y="662" font-size="14" font-weight="800" text-anchor="middle" fill="var(--amber)" data-es="BARRERA 2 · FAIL-CLOSED" data-pt="BARREIRA 2 · FAIL-CLOSED">BARRIER 2 · FAIL-CLOSED</text>
+    <text x="580" y="698" font-size="16" class="muted" data-es="CPF/CNPJ (módulo 11), claves PIX," data-pt="CPF/CNPJ (módulo 11), chaves PIX,">CPF/CNPJ (mod-11), PIX keys,</text>
+    <text x="580" y="722" font-size="16" class="muted" data-es="e-mail, teléfono, JWT → aborta" data-pt="e-mail, telefone, JWT → aborta">e-mail, phone, JWT → abort send</text>
+
+    <rect class="box box-green" x="870" y="600" width="300" height="160" rx="12" />
+    <text x="890" y="632" font-size="21" font-weight="800" data-es="Poda de contexto FinOps" data-pt="Poda de contexto FinOps">FinOps context pruning</text>
+    <text x="890" y="712" font-size="52" font-weight="800" fill="var(--green)">94%</text>
+    <text x="1010" y="684" font-size="16" class="muted" data-es="menos bytes" data-pt="menos bytes">fewer bytes</text>
+    <text x="1010" y="706" font-size="16" class="muted" data-es="enviados a la IA" data-pt="enviados à IA">sent to the LLM</text>
+    <text x="1010" y="728" font-size="14" class="dim" data-es="(ejecución grabada)" data-pt="(execução gravada)">(recorded run)</text>
+
+    <path class="arrow arrow-cyan" d="M1180 470H1316" />
+    <text x="1250" y="460" class="lbl" text-anchor="middle"><tspan class="step-num">③</tspan><tspan data-es=" evidencia" data-pt=" evidência"> evidence</tspan></text>
+    <path class="arrow" d="M1320 525H1184" />
+    <text x="1250" y="548" class="lbl" text-anchor="middle" data-es="RCA + parche" data-pt="RCA + patch">RCA + patch</text>
+
+    <rect class="box box-cyan" x="1320" y="400" width="540" height="160" rx="14" />
+    <text x="1344" y="438" font-size="24" font-weight="700">LLM · ReasoningPort</text>
+    <text x="1344" y="468" font-size="19" class="muted" data-es="9 proveedores (Gemini por defecto)" data-pt="9 provedores (Gemini por padrão)">9 providers (Gemini by default)</text>
+    <text x="1344" y="494" font-size="19" class="muted" data-es="síntesis de causa raíz y parche" data-pt="síntese de causa raiz e do patch">root-cause and patch synthesis</text>
+    <rect class="chip" x="1344" y="512" width="320" height="28" rx="7" fill="rgba(148,163,184,0.10)" stroke="var(--stroke)" />
+    <text x="1504" y="531" font-size="15" text-anchor="middle" class="muted" data-es="fallback determinista si falla" data-pt="fallback determinístico se falhar">deterministic fallback if it fails</text>
+  </g>
+
+  <!-- STEP 4: GitHub PR + CI -->
+  <g data-step="4">
+    <path class="arrow arrow-cyan" d="M1180 225H1316" />
+    <text x="1250" y="215" class="lbl" text-anchor="middle"><tspan class="step-num">④</tspan><tspan data-es=" abre PR" data-pt=" abre PR"> open PR</tspan></text>
+
+    <rect class="box" x="1320" y="160" width="540" height="160" rx="14" />
+    <text x="1344" y="198" font-size="24" font-weight="700">GitHub</text>
+    <text x="1344" y="228" font-size="18" class="muted" data-generic-en="healthy…degraded version diff → culprit commit" data-generic-pt="diff versão saudável…degradada → commit culpado" data-generic-es="diff versión sana…degradada → commit culpable" data-es="diff v2.14.7…v2.14.8 → commit culpable" data-pt="diff v2.14.7…v2.14.8 → commit culpado">diff v2.14.7…v2.14.8 → culprit commit</text>
+    <text x="1344" y="254" font-size="18" class="muted" data-es="PR hotfix/* contra la rama de release" data-pt="PR hotfix/* contra a branch de release">hotfix/* PR against the release branch</text>
+    <rect class="chip" x="1344" y="272" width="340" height="30" rx="7" fill="rgba(52,211,153,0.12)" stroke="var(--green)" />
+    <text x="1514" y="292" font-size="15" font-weight="700" text-anchor="middle" fill="var(--green)" data-es="✓ verificado por CI · hotfix-verify.yml" data-pt="✓ verificado por CI · hotfix-verify.yml">✓ CI verified · hotfix-verify.yml</text>
+  </g>
+
+  <!-- STEP 5: human-in-the-loop + dashboard -->
+  <g data-step="5">
+    <path class="arrow arrow-cyan" d="M1180 675H1316" />
+    <text x="1250" y="665" class="lbl" text-anchor="middle"><tspan class="step-num">⑤</tspan><tspan data-es=" notifica" data-pt=" notifica"> notify</tspan></text>
+
+    <rect class="box" x="1320" y="620" width="540" height="110" rx="14" />
+    <text x="1344" y="658" font-size="24" font-weight="700" data-es="E-mail Resend" data-pt="E-mail Resend">Resend e-mail</text>
+    <text x="1344" y="688" font-size="18" class="muted" data-es="post-mortem + enlace firmado con HMAC" data-pt="post-mortem + link assinado por HMAC">post-mortem + HMAC-signed link</text>
+    <text x="1344" y="712" font-size="15" class="dim" data-es="firma solo en el #fragment de la URL, nunca en API ni SSE" data-pt="assinatura só no #fragment da URL, nunca em API ou SSE">signature only in the URL #fragment, never in API or SSE</text>
+
+    <path class="arrow" d="M1590 730V786" />
+    <text x="1602" y="764" class="lbl" data-es="enlace firmado" data-pt="link assinado">signed link</text>
+
+    <rect class="box box-amber" x="1320" y="790" width="540" height="120" rx="14" />
+    <text x="1344" y="828" font-size="24" font-weight="700" data-es="Ingeniero de guardia" data-pt="Engenheiro de plantão">On-call engineer</text>
+    <text x="1344" y="858" font-size="18" class="muted" data-es="aprueba o rechaza la corrección" data-pt="aprova ou rejeita a correção">approves or rejects the fix</text>
+    <text x="1344" y="886" font-size="18" font-weight="700" fill="var(--amber)" data-es="nunca hay merge automático" data-pt="nunca há merge automático">never auto-merged</text>
+
+    <path class="arrow arrow-cyan" d="M1320 850H1250V752H1184" />
+    <text x="1240" y="806" class="lbl" text-anchor="end"><tspan class="step-num">⑥</tspan><tspan data-es=" decisión HMAC" data-pt=" decisão HMAC"> HMAC decision</tspan></text>
+
+    <path class="arrow" d="M860 780V826" />
+    <text x="874" y="810" class="lbl mono">SSE</text>
+
+    <rect class="box" x="540" y="830" width="640" height="100" rx="14" />
+    <text x="566" y="868" font-size="24" font-weight="700" data-es="Dashboard War Room" data-pt="Dashboard War Room">War Room dashboard</text>
+    <text x="566" y="900" font-size="18" class="muted" data-es="línea de tiempo en vivo · evidencias · auditoría PII · FinOps" data-pt="linha do tempo ao vivo · evidências · auditoria de PII · FinOps">live timeline · evidence · PII audit · FinOps</text>
+  </g>
+
+  <!-- STEP 6: KPIs -->
+  <g data-step="6">
+    <line x1="60" y1="962" x2="1860" y2="962" stroke="var(--stroke)" stroke-width="1.5" />
+    <text x="960" y="1010" font-size="22" text-anchor="middle" class="muted" data-es="Meta TTD ≤ 15 s   ·   Meta TTPR ≤ 30 s   ·   contrato MCP abierto (Claude, Cursor, Inspector)   ·   MIT · docker compose up" data-pt="Meta TTD ≤ 15 s   ·   Meta TTPR ≤ 30 s   ·   contrato MCP aberto (Claude, Cursor, Inspector)   ·   MIT · docker compose up">TTD target ≤ 15 s   ·   TTPR target ≤ 30 s   ·   open MCP contract (Claude, Cursor, Inspector)   ·   MIT · docker compose up</text>
+  </g>
+</svg>
+
+<div id="hint">→ / space: next · ← back · Home: restart · A: all · L: EN/PT/ES · F: fullscreen · H: hide</div>
+
+<script>
+  (() => {
+    const groups = Array.from(document.querySelectorAll('[data-step]'));
+    const lastStep = Math.max(...groups.map((g) => Number(g.dataset.step)));
+    const params = new URLSearchParams(location.search);
+    let step = params.has('reveal') ? 0 : lastStep;
+    const LANGS = ['en', 'pt', 'es'];
+    let lang = LANGS.includes(params.get('lang')) ? params.get('lang') : 'en';
+
+    // ?generic hides demo-specific details (sample service, demo tags) for domain-agnostic pages
+    const generic = params.has('generic');
+    if (generic) {
+      for (const el of document.querySelectorAll('[data-demo-only]')) {
+        el.remove();
+      }
+      for (const el of document.querySelectorAll('[data-generic-en]')) {
+        el.dataset.pt = el.dataset.genericPt;
+        el.dataset.es = el.dataset.genericEs;
+        el.textContent = el.dataset.genericEn;
+      }
+    }
+    const translatable = Array.from(document.querySelectorAll('[data-pt]'));
+    for (const el of translatable) {
+      el.dataset.en = el.textContent;
+    }
+
+    function render() {
+      for (const g of groups) {
+        g.classList.toggle('is-hidden', Number(g.dataset.step) > step);
+      }
+    }
+
+    function applyLang() {
+      document.documentElement.lang = { en: 'en', pt: 'pt-BR', es: 'es-ES' }[lang];
+      for (const el of translatable) {
+        el.textContent = (lang === 'en' ? el.dataset.en : el.dataset[lang]) ?? el.dataset.en;
+      }
+    }
+
+    const hint = document.getElementById('hint');
+    let hintTimer = setTimeout(() => hint.classList.add('gone'), 5000);
+
+    function go(next) {
+      step = Math.min(lastStep, Math.max(0, next));
+      render();
+    }
+
+    document.addEventListener('keydown', (event) => {
+      const key = event.key;
+      if (key === 'ArrowRight' || key === ' ' || key === 'PageDown' || key === 'Enter') {
+        event.preventDefault();
+        go(step + 1);
+      } else if (key === 'ArrowLeft' || key === 'PageUp' || key === 'Backspace') {
+        event.preventDefault();
+        go(step - 1);
+      } else if (key === 'Home' || key === '0') {
+        go(0);
+      } else if (key === 'End' || key === 'a' || key === 'A') {
+        go(lastStep);
+      } else if (key === 'l' || key === 'L') {
+        lang = LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length];
+        applyLang();
+      } else if (key === 'f' || key === 'F') {
+        if (document.fullscreenElement) {
+          document.exitFullscreen();
+        } else {
+          document.documentElement.requestFullscreen?.();
+        }
+      } else if (key === 'h' || key === 'H') {
+        clearTimeout(hintTimer);
+        hint.classList.toggle('gone');
+      }
+    });
+
+    document.addEventListener('click', () => go(step + 1));
+
+    applyLang();
+    render();
+  })();
+</script>
+</body>
+</html>
