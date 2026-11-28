@@ -42,18 +42,19 @@ When demo mode is enabled, clicking **Demo** in the War Room header opens a slid
 
 ## Demo Mode Environment Variables
 
-| Variable                                      | Purpose                                                                                  | Default                                  |
-| :-------------------------------------------- | :--------------------------------------------------------------------------------------- | :--------------------------------------- |
-| `ENABLE_DEMO_MODE`                            | Shows/hides the **Demo** drawer and `/api/demo/*` endpoints                              | `true` (Compose) / `false` (strict prod) |
-| `REQUIRE_DEMO_KEY`                            | Requires `X-Live-Demo-Key` header for Live Mode actions                                  | `false` local / `true` prod              |
-| `LIVE_DEMO_KEY`                               | Secret key accepted in the **Live Demo Key** field                                       | —                                        |
-| `PUBLIC_LIVE_DEMO`                            | Allows public Live Mode without a key when `REQUIRE_DEMO_KEY=false`                      | `false`                                  |
-| `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | Enables Cloudflare Turnstile anti-bot protection on public demos                         | empty (disabled)                         |
-| `DEMO_COOLDOWN_MS`                            | Minimum cooldown between `/api/demo/chaos` triggers                                      | `120000` (2 min)                         |
-| `CHAOS_ENDPOINTS_ENABLED`                     | Enables `/chaos/*` endpoints on `target-app-demo`                                        | follows `ENABLE_DEMO_MODE`               |
-| `CHAOS_AUTO_TRAFFIC_BURST`                    | Generates automatic synthetic traffic burst when chaos is triggered on `target-app-demo` | `true`                                   |
-| `HEALTHY_TRAFFIC_AUTO_START`                  | Automatically starts continuous healthy traffic on target boot                           | `false`                                  |
-| `HEALTHY_TRAFFIC_INTERVAL_MS`                 | Interval (ms) between healthy traffic waves (use `3000`–`5000` to reduce VPS load)       | `1500`                                   |
+| Variable                                      | Purpose                                                                                                                                      | Default                                  |
+| :-------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------- |
+| `ENABLE_DEMO_MODE`                            | Shows/hides the **Demo** drawer and `/api/demo/*` endpoints                                                                                  | `true` (Compose) / `false` (strict prod) |
+| `REQUIRE_DEMO_KEY`                            | Requires `X-Live-Demo-Key` header for Live Mode actions                                                                                      | `false` local / `true` prod              |
+| `LIVE_DEMO_KEY`                               | Secret key accepted in the **Live Demo Key** field                                                                                           | —                                        |
+| `PUBLIC_LIVE_DEMO`                            | Allows public Live Mode without a key when `REQUIRE_DEMO_KEY=false`                                                                          | `false`                                  |
+| `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | Enables Cloudflare Turnstile anti-bot protection on public demos                                                                             | empty (disabled)                         |
+| `TURNSTILE_SESSION_SECONDS`                   | Lifetime (s) of the signed human session (bound to the client IP) after **one** passed Turnstile challenge (`0` = challenge on every action) | `1800` (30 min)                          |
+| `DEMO_COOLDOWN_MS`                            | Minimum cooldown between `/api/demo/chaos` triggers                                                                                          | `120000` (2 min)                         |
+| `CHAOS_ENDPOINTS_ENABLED`                     | Enables `/chaos/*` endpoints on `target-app-demo`                                                                                            | follows `ENABLE_DEMO_MODE`               |
+| `CHAOS_AUTO_TRAFFIC_BURST`                    | Generates automatic synthetic traffic burst when chaos is triggered on `target-app-demo`                                                     | `true`                                   |
+| `HEALTHY_TRAFFIC_AUTO_START`                  | Automatically starts continuous healthy traffic on target boot                                                                               | `false`                                  |
+| `HEALTHY_TRAFFIC_INTERVAL_MS`                 | Interval (ms) between healthy traffic waves (use `3000`–`5000` to reduce VPS load)                                                           | `1500`                                   |
 
 :::info Targets without chaos simulation support
 When connected to a real production service (or monitored passively via Prometheus), the target reports `chaosSimulation: false`. Fault-injection and synthetic-traffic buttons are automatically hidden to protect the workload.

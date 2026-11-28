@@ -412,7 +412,8 @@ describe('IncidentService', () => {
           JSON.stringify({
             publicLiveDemo: true,
             turnstileSiteKey: '0x4AAAAAAATestKey',
-            turnstileRequired: true
+            turnstileRequired: true,
+            humanSessionEnabled: true
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         )
@@ -454,7 +455,147 @@ describe('IncidentService', () => {
     const chaosHeaders = chaosCallInit?.headers as Record<string, string> | undefined;
     expect(chaosHeaders?.['CF-Turnstile-Response']).toBe('cf-token-abc');
 
-    // Token is single-use and must be cleared + reset counter incremented
+    // Token is consumed once and server-side human session keeps simulations unlocked without resetting widget
+    expect(service.turnstileToken()).toBeNull();
+    expect(service.turnstileVerified()).toBe(true);
+    expect(service.turnstileResetCounter()).toBe(0);
+    expect(service.isSimulationLockedByTurnstile()).toBe(false);
+
+    // If the server later rejects with 403 TURNSTILE_REQUIRED (expired session), re-arm challenge
+    fetchSpy
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            code: 'TURNSTILE_REQUIRED',
+            error: 'Forbidden: Cloudflare Turnstile verification required'
+          }),
+          { status: 403, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: 'healthy',
+            service: 'api-pagamentos-core',
+            version: 'v2.14.8',
+            previousHealthyVersion: 'v2.14.7'
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+
+    const expiredRes = await service.resetChaos('http://localhost:8080');
+    expect(expiredRes.ok).toBe(false);
+    expect(expiredRes.errorCode).toBe('TURNSTILE_REQUIRED');
+    expect(service.turnstileVerified()).toBe(false);
+    expect(service.isSimulationLockedByTurnstile()).toBe(true);
+
+    fetchSpy.mockRestore();
+  });
+
+  it('should_rearm_challenge_before_server_session_expires_and_track_session_header_on_rejected_actions', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const service = new IncidentService();
+    const healthyStatus = (): Response =>
+      new Response(
+        JSON.stringify({
+          status: 'healthy',
+          service: 'api-pagamentos-core',
+          version: 'v2.14.8',
+          previousHealthyVersion: 'v2.14.7'
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            publicLiveDemo: true,
+            turnstileSiteKey: '0x4AAAAAAATestKey',
+            turnstileRequired: true,
+            humanSessionEnabled: true,
+            humanVerified: true,
+            humanSessionExpiresIn: 60
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ code: 'SIMULATION_COOLDOWN', error: 'cooldown', retryAfterSeconds: 30 }),
+          {
+            status: 429,
+            headers: { 'Content-Type': 'application/json', 'X-Human-Session-Expires-In': '1800' }
+          }
+        )
+      )
+      .mockResolvedValueOnce(healthyStatus());
+
+    try {
+      await service.fetchDemoConfig('http://localhost:8080');
+      expect(service.turnstileVerified()).toBe(true);
+
+      vi.advanceTimersByTime(54_000);
+      expect(service.turnstileVerified()).toBe(true);
+      vi.advanceTimersByTime(1_000);
+      expect(service.turnstileVerified()).toBe(false);
+      expect(service.isSimulationLockedByTurnstile()).toBe(true);
+
+      // A rejected action that still passed the human session gate keeps the session tracked
+      const cooldownRes = await service.resetChaos('http://localhost:8080');
+      expect(cooldownRes.ok).toBe(false);
+      expect(service.turnstileVerified()).toBe(true);
+      vi.advanceTimersByTime(1_794_000);
+      expect(service.turnstileVerified()).toBe(true);
+      vi.advanceTimersByTime(1_000);
+      expect(service.turnstileVerified()).toBe(false);
+    } finally {
+      fetchSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('should_keep_challenge_armed_after_success_when_server_human_session_is_disabled', async () => {
+    const service = new IncidentService();
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            publicLiveDemo: true,
+            turnstileSiteKey: '0x4AAAAAAATestKey',
+            turnstileRequired: true,
+            humanSessionEnabled: false
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: 'accepted', mode: 'live' }), {
+          status: 202,
+          headers: { 'Content-Type': 'application/json' }
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: 'healthy',
+            service: 'api-pagamentos-core',
+            version: 'v2.14.8',
+            previousHealthyVersion: 'v2.14.7'
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+
+    await service.fetchDemoConfig('http://localhost:8080');
+    service.setTurnstileToken('cf-token-abc');
+    service.setActiveMode('live');
+    const chaosResult = await service.triggerChaos('http://localhost:8080');
+    expect(chaosResult).toEqual({ ok: true, status: 202 });
+
+    expect(service.turnstileVerified()).toBe(false);
     expect(service.turnstileToken()).toBeNull();
     expect(service.turnstileResetCounter()).toBe(1);
     expect(service.isSimulationLockedByTurnstile()).toBe(true);

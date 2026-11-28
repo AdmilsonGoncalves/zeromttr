@@ -201,10 +201,11 @@ export const EN_TRANSLATIONS: TranslationDictionary = {
   chartAwaitingSamples: 'Awaiting live target service samples (2s polling)...',
 
   // === Turnstile & Tooltips ===
+  turnstileModalTitle: 'Security verification',
   turnstilePendingNotice:
     'Complete the Cloudflare Turnstile verification challenge to enable simulation controls.',
-  turnstileVerifiedBadge: 'Human verified',
   turnstileLoadFailedNotice: 'Failed to load Cloudflare Turnstile verification.',
+  turnstileChallengeFailedNotice: 'The security verification could not be completed.',
   turnstileRetryBtn: 'Retry',
   tooltipTurnstilePending: 'Awaiting Cloudflare Turnstile challenge completion.',
   tooltipModeSelector:

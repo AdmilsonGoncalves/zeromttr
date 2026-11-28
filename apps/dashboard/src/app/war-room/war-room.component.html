@@ -26,8 +26,8 @@
 
   <app-war-room-notices
     [turnstileSiteKey]="incidentService.turnstileSiteKey()"
-    [simulationLockedByTurnstile]="incidentService.isSimulationLockedByTurnstile()"
     [turnstileResetTrigger]="incidentService.turnstileResetCounter()"
+    [turnstileVerified]="incidentService.turnstileVerified()"
     (turnstileTokenChange)="onTurnstileTokenChange($event)"
   />
 

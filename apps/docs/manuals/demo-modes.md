@@ -42,18 +42,19 @@ Quando o ambiente de demonstração está ativo, o botão **Demonstração** no 
 
 ## Variáveis de ambiente do modo demo
 
-| Variável                                      | Função                                                                              | Padrão                                 |
-| :-------------------------------------------- | :---------------------------------------------------------------------------------- | :------------------------------------- |
-| `ENABLE_DEMO_MODE`                            | Habilita/oculta o menu **Demonstração** e endpoints `/api/demo/*`                   | `true` (Compose) / `false` (prod real) |
-| `REQUIRE_DEMO_KEY`                            | Exige o cabeçalho `X-Live-Demo-Key` em ações do Modo Live                           | `false` local / `true` prod            |
-| `LIVE_DEMO_KEY`                               | Chave secreta aceita no campo **Chave de Demonstração Live**                        | —                                      |
-| `PUBLIC_LIVE_DEMO`                            | Permite Modo Live público sem exigir chave quando `REQUIRE_DEMO_KEY=false`          | `false`                                |
-| `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | Ativa verificação anti-bot Cloudflare Turnstile em demos públicas                   | vazio (desativado)                     |
-| `DEMO_COOLDOWN_MS`                            | Cooldown mínimo entre disparos de `/api/demo/chaos`                                 | `120000` (2 min)                       |
-| `CHAOS_ENDPOINTS_ENABLED`                     | Habilita endpoints `/chaos/*` no serviço `target-app-demo`                          | segue `ENABLE_DEMO_MODE`               |
-| `CHAOS_AUTO_TRAFFIC_BURST`                    | Gera rajada sintética automática quando caos é ativado no `target-app-demo`         | `true`                                 |
-| `HEALTHY_TRAFFIC_AUTO_START`                  | Inicia o tráfego saudável contínuo automaticamente no boot do alvo                  | `false`                                |
-| `HEALTHY_TRAFFIC_INTERVAL_MS`                 | Intervalo (ms) entre ondas de tráfego saudável (use `3000`–`5000` para aliviar VPS) | `1500`                                 |
+| Variável                                      | Função                                                                                                                                 | Padrão                                 |
+| :-------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------- |
+| `ENABLE_DEMO_MODE`                            | Habilita/oculta o menu **Demonstração** e endpoints `/api/demo/*`                                                                      | `true` (Compose) / `false` (prod real) |
+| `REQUIRE_DEMO_KEY`                            | Exige o cabeçalho `X-Live-Demo-Key` em ações do Modo Live                                                                              | `false` local / `true` prod            |
+| `LIVE_DEMO_KEY`                               | Chave secreta aceita no campo **Chave de Demonstração Live**                                                                           | —                                      |
+| `PUBLIC_LIVE_DEMO`                            | Permite Modo Live público sem exigir chave quando `REQUIRE_DEMO_KEY=false`                                                             | `false`                                |
+| `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | Ativa verificação anti-bot Cloudflare Turnstile em demos públicas                                                                      | vazio (desativado)                     |
+| `TURNSTILE_SESSION_SECONDS`                   | Validade (s) da sessão humana assinada (vinculada ao IP do cliente) após **um** desafio Turnstile aprovado (`0` = desafio a cada ação) | `1800` (30 min)                        |
+| `DEMO_COOLDOWN_MS`                            | Cooldown mínimo entre disparos de `/api/demo/chaos`                                                                                    | `120000` (2 min)                       |
+| `CHAOS_ENDPOINTS_ENABLED`                     | Habilita endpoints `/chaos/*` no serviço `target-app-demo`                                                                             | segue `ENABLE_DEMO_MODE`               |
+| `CHAOS_AUTO_TRAFFIC_BURST`                    | Gera rajada sintética automática quando caos é ativado no `target-app-demo`                                                            | `true`                                 |
+| `HEALTHY_TRAFFIC_AUTO_START`                  | Inicia o tráfego saudável contínuo automaticamente no boot do alvo                                                                     | `false`                                |
+| `HEALTHY_TRAFFIC_INTERVAL_MS`                 | Intervalo (ms) entre ondas de tráfego saudável (use `3000`–`5000` para aliviar VPS)                                                    | `1500`                                 |
 
 :::info Alvos sem suporte a simulação de caos
 Quando o ZeroMTTR está conectado a um serviço real de produção (ou monitorado passivamente via Prometheus), o serviço reporta que não suporta simulação de caos. Nesses casos, os botões de injeção de falha e tráfego sintético são ocultados automaticamente para proteger o ambiente.

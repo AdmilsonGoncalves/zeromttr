@@ -31,6 +31,7 @@ import { SystemClock } from './ports/clock.port.js';
 import { createApp } from './http/app.js';
 import { SseEventBroadcaster } from './http/events.sse.js';
 import { createSettingsRouter } from './http/settings.controller.js';
+import { DEFAULT_HUMAN_SESSION_SECONDS } from './http/turnstile.js';
 
 interface BootCredentials {
   hmacSecret: string;
@@ -173,6 +174,10 @@ function createDemoWiring(params: {
     publicLiveDemo: demoConfig.publicLiveDemo,
     turnstileSiteKey: process.env.TURNSTILE_SITE_KEY,
     turnstileSecretKey: process.env.TURNSTILE_SECRET_KEY,
+    turnstileSessionSeconds: parseNumber(
+      process.env.TURNSTILE_SESSION_SECONDS,
+      DEFAULT_HUMAN_SESSION_SECONDS
+    ),
     cooldownMs
   });
 

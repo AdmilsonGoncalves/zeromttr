@@ -193,9 +193,10 @@ export interface TranslationDictionary {
   chartAwaitingSamples: string;
 
   // === Turnstile & Tooltips ===
+  turnstileModalTitle: string;
   turnstilePendingNotice: string;
-  turnstileVerifiedBadge: string;
   turnstileLoadFailedNotice: string;
+  turnstileChallengeFailedNotice: string;
   turnstileRetryBtn: string;
   tooltipTurnstilePending: string;
   tooltipModeSelector: string;

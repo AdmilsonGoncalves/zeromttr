@@ -7,6 +7,8 @@ import {
   OnDestroy,
   Output,
   ViewChild,
+  afterRenderEffect,
+  computed,
   effect,
   inject,
   signal
@@ -23,6 +25,8 @@ interface TurnstileApi {
       theme?: 'light' | 'dark' | 'auto';
       size?: 'normal' | 'compact' | 'flexible';
       appearance?: 'always' | 'execute' | 'interaction-only';
+      'before-interactive-callback'?: () => void;
+      'after-interactive-callback'?: () => void;
       callback?: (token: string) => void;
       'expired-callback'?: () => void;
       'error-callback'?: () => void;
@@ -55,11 +59,21 @@ export class WarRoomNoticesComponent implements OnDestroy {
   readonly i18n = inject(I18nService);
 
   readonly turnstileSiteKeySignal = signal<string | null>(null);
-  readonly simulationLockedByTurnstileSignal = signal<boolean>(false);
   readonly turnstileResetTriggerSignal = signal<number>(0);
   readonly turnstileLoadErrorSignal = signal<boolean>(false);
+  readonly turnstileVerifiedSignal = signal<boolean>(false);
+  readonly turnstileNeedsInteractionSignal = signal<boolean>(false);
+  readonly turnstileChallengeErrorSignal = signal<boolean>(false);
+  readonly turnstileModalOpenSignal = computed<boolean>(
+    () =>
+      this.turnstileNeedsInteractionSignal() ||
+      this.turnstileLoadErrorSignal() ||
+      this.turnstileChallengeErrorSignal()
+  );
 
   private readonly turnstileHostSignal = signal<HTMLElement | null>(null);
+  private readonly turnstileDialogSignal = signal<HTMLElement | null>(null);
+  private focusBeforeModal: HTMLElement | null = null;
   private turnstileWidgetId: string | null = null;
   private currentWidgetSize: 'compact' | 'normal' | null = null;
   private lastResetTrigger = 0;
@@ -73,19 +87,24 @@ export class WarRoomNoticesComponent implements OnDestroy {
     this.turnstileHostSignal.set(ref?.nativeElement ?? null);
   }
 
+  @ViewChild('turnstileDialog')
+  set turnstileDialog(ref: ElementRef<HTMLElement> | undefined) {
+    this.turnstileDialogSignal.set(ref?.nativeElement ?? null);
+  }
+
   @Input()
   set turnstileSiteKey(value: string | null) {
     this.turnstileSiteKeySignal.set(value);
   }
 
   @Input()
-  set simulationLockedByTurnstile(value: boolean) {
-    this.simulationLockedByTurnstileSignal.set(value);
+  set turnstileResetTrigger(value: number) {
+    this.turnstileResetTriggerSignal.set(value);
   }
 
   @Input()
-  set turnstileResetTrigger(value: number) {
-    this.turnstileResetTriggerSignal.set(value);
+  set turnstileVerified(value: boolean) {
+    this.turnstileVerifiedSignal.set(value);
   }
 
   @Output() readonly turnstileTokenChange = new EventEmitter<string | null>();
@@ -94,7 +113,11 @@ export class WarRoomNoticesComponent implements OnDestroy {
     effect(() => {
       const siteKey = this.turnstileSiteKeySignal();
       const host = this.turnstileHostSignal();
-      if (isNonEmptyString(siteKey) && host && !this.turnstileWidgetId) {
+      if (!host) {
+        this.unmountTurnstileWidget();
+        return;
+      }
+      if (isNonEmptyString(siteKey) && !this.turnstileWidgetId) {
         this.mountTurnstileWidget(host, siteKey);
       }
     });
@@ -106,6 +129,24 @@ export class WarRoomNoticesComponent implements OnDestroy {
         if (this.turnstileWidgetId && globalThis.window?.turnstile) {
           globalThis.window.turnstile.reset(this.turnstileWidgetId);
         }
+      }
+    });
+
+    // Keyboard focus follows the modal: moved into it when it opens and restored when it closes
+    afterRenderEffect(() => {
+      const dialog = this.turnstileModalOpenSignal() ? this.turnstileDialogSignal() : null;
+      if (dialog) {
+        if (!dialog.contains(globalThis.document?.activeElement ?? null)) {
+          const active = globalThis.document?.activeElement;
+          this.focusBeforeModal = active instanceof HTMLElement ? active : null;
+          dialog.focus();
+        }
+        return;
+      }
+      const previous = this.focusBeforeModal;
+      this.focusBeforeModal = null;
+      if (previous?.isConnected) {
+        previous.focus();
       }
     });
 
@@ -131,9 +172,11 @@ export class WarRoomNoticesComponent implements OnDestroy {
   private unmountTurnstileWidget(): void {
     if (this.turnstileWidgetId && globalThis.window?.turnstile) {
       globalThis.window.turnstile.remove(this.turnstileWidgetId);
-      this.turnstileWidgetId = null;
     }
+    this.turnstileWidgetId = null;
     this.currentWidgetSize = null;
+    this.turnstileNeedsInteractionSignal.set(false);
+    this.turnstileChallengeErrorSignal.set(false);
   }
 
   private syncTurnstileWidgetSize(): void {
@@ -167,9 +210,23 @@ export class WarRoomNoticesComponent implements OnDestroy {
     this.mountTurnstileWidget(host, siteKey);
   }
 
+  /**
+   * Retries a Cloudflare Turnstile challenge that failed after the script loaded (network, timeout, client error).
+   */
+  retryTurnstileChallenge(): void {
+    this.turnstileChallengeErrorSignal.set(false);
+    if (this.turnstileWidgetId && globalThis.window?.turnstile) {
+      globalThis.window.turnstile.reset(this.turnstileWidgetId);
+    }
+  }
+
   private mountTurnstileWidget(host: HTMLElement, siteKey: string): void {
     const renderWidget = (): void => {
       if (this.isDestroyed || !globalThis.window?.turnstile || this.turnstileWidgetId) {
+        return;
+      }
+      // A pending script-load callback must not render into a host that was detached meanwhile
+      if (this.turnstileHostSignal() !== host) {
         return;
       }
       this.turnstileLoadErrorSignal.set(false);
@@ -180,13 +237,21 @@ export class WarRoomNoticesComponent implements OnDestroy {
         theme: 'dark',
         size,
         appearance: 'interaction-only',
+        'before-interactive-callback': () => {
+          this.turnstileNeedsInteractionSignal.set(true);
+        },
+        'after-interactive-callback': () => {
+          this.turnstileNeedsInteractionSignal.set(false);
+        },
         callback: (token: string) => {
+          this.turnstileChallengeErrorSignal.set(false);
           this.turnstileTokenChange.emit(token);
         },
         'expired-callback': () => {
           this.turnstileTokenChange.emit(null);
         },
         'error-callback': () => {
+          this.turnstileChallengeErrorSignal.set(true);
           this.turnstileTokenChange.emit(null);
         }
       });

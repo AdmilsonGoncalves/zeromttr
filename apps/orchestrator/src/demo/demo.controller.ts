@@ -44,6 +44,7 @@ export interface DemoRouterDependencies {
   requireDemoKey?: boolean;
   turnstileSiteKey?: string;
   turnstileSecretKey?: string;
+  turnstileSessionSeconds?: number;
   liveDemoMiddleware?: (req: Request, res: Response, next: NextFunction) => void;
   turnstileMiddleware?: RequestHandler;
   cooldownMs?: number;

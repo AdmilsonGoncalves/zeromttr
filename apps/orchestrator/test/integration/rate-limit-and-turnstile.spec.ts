@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -55,6 +56,7 @@ describe('Public Live Demo, IP Rate Limiting & Cloudflare Turnstile Gate', () =>
     liveDemoKey?: string;
     turnstileSiteKey?: string;
     turnstileSecretKey?: string;
+    turnstileSessionSeconds?: number;
     enableRateLimiting?: boolean;
   }) {
     const toolsPort = createMockToolsPort();
@@ -73,6 +75,7 @@ describe('Public Live Demo, IP Rate Limiting & Cloudflare Turnstile Gate', () =>
           requireDemoKey: options.requireDemoKey,
           turnstileSiteKey: options.turnstileSiteKey,
           turnstileSecretKey: options.turnstileSecretKey,
+          turnstileSessionSeconds: options.turnstileSessionSeconds,
           cooldownMs: 0
         });
 
@@ -108,7 +111,10 @@ describe('Public Live Demo, IP Rate Limiting & Cloudflare Turnstile Gate', () =>
       requireDemoKey: false,
       publicLiveDemo: true,
       turnstileSiteKey: '0x4AAAAAAATestSiteKey',
-      turnstileRequired: true
+      turnstileRequired: true,
+      humanSessionEnabled: true,
+      humanVerified: false,
+      humanSessionExpiresIn: null
     });
   });
 
@@ -226,6 +232,179 @@ describe('Public Live Demo, IP Rate Limiting & Cloudflare Turnstile Gate', () =>
     expect(invalidRes.status).toBe(HTTP_STATUS.FORBIDDEN);
     expect(invalidRes.body.code).toBe('TURNSTILE_REJECTED');
     expect(invalidRes.body.error).toContain('Turnstile verification rejected');
+  });
+
+  it('should_issue_signed_human_session_cookie_and_skip_turnstile_for_subsequent_demo_actions', async () => {
+    const siteverify = nock('https://challenges.cloudflare.com')
+      .post('/turnstile/v0/siteverify')
+      .once()
+      .reply(200, { success: true });
+
+    const app = buildTestApp({
+      publicLiveDemo: true,
+      turnstileSiteKey: '0x4AAAAAAATestSiteKey',
+      turnstileSecretKey: '0x4AAAAAAATestSecretKey'
+    });
+
+    const first = await request(app)
+      .post('/api/demo/reset')
+      .set('Authorization', `Bearer ${DASHBOARD_TOKEN}`)
+      .set('CF-Turnstile-Response', 'valid-turnstile-token');
+    expect(first.status).toBe(HTTP_STATUS.ACCEPTED);
+
+    const setCookie = ([] as string[]).concat(first.headers['set-cookie'] ?? []);
+    expect(setCookie).toHaveLength(1);
+    expect(setCookie[0]).toMatch(
+      /^zeromttr_human=\d+\.[0-9a-f]{64}; Path=\/; Max-Age=1800; HttpOnly/
+    );
+    expect(setCookie[0]).toContain('SameSite=Lax');
+    expect(first.headers['x-human-session-expires-in']).toBe('1800');
+    const cookie = setCookie[0]!.split(';')[0]!;
+
+    // Subsequent demo action: no token header, no further siteverify call
+    const second = await request(app)
+      .post('/api/demo/reset')
+      .set('Authorization', `Bearer ${DASHBOARD_TOKEN}`)
+      .set('Cookie', cookie);
+    expect(second.status).toBe(HTTP_STATUS.ACCEPTED);
+    expect(Number(second.headers['x-human-session-expires-in'])).toBeGreaterThan(0);
+    expect(siteverify.isDone()).toBe(true);
+
+    // Config reports the verified session so the dashboard can hide the challenge
+    const config = await request(app)
+      .get('/api/demo/config')
+      .set('Authorization', `Bearer ${DASHBOARD_TOKEN}`)
+      .set('Cookie', cookie);
+    expect(config.body.humanVerified).toBe(true);
+    expect(config.body.humanSessionExpiresIn).toBeGreaterThan(0);
+    expect(config.body.humanSessionExpiresIn).toBeLessThanOrEqual(1800);
+    expect(JSON.stringify(config.body)).not.toContain('0x4AAAAAAATestSecretKey');
+
+    // Forged or tampered cookies are rejected
+    const forged = await request(app)
+      .post('/api/demo/reset')
+      .set('Authorization', `Bearer ${DASHBOARD_TOKEN}`)
+      .set('Cookie', `zeromttr_human=${Math.floor(Date.now() / 1000) + 3600}.${'0'.repeat(64)}`);
+    expect(forged.status).toBe(HTTP_STATUS.FORBIDDEN);
+    expect(forged.body.code).toBe('TURNSTILE_REQUIRED');
+
+    const forgedConfig = await request(app)
+      .get('/api/demo/config')
+      .set('Authorization', `Bearer ${DASHBOARD_TOKEN}`)
+      .set('Cookie', `zeromttr_human=${Math.floor(Date.now() / 1000) + 3600}.${'0'.repeat(64)}`);
+    expect(forgedConfig.body.humanVerified).toBe(false);
+  });
+
+  it('should_reject_human_session_cookies_expired_raw_secret_signed_other_ip_or_beyond_configured_lifetime', async () => {
+    const secret = '0x4AAAAAAATestSecretKey';
+    const clientIp = '203.0.113.9';
+    const sessionKey = createHmac('sha256', secret).update('zeromttr-human-session').digest();
+    const signCookie = (exp: number, key: Buffer | string = sessionKey, ip = clientIp): string =>
+      `zeromttr_human=${exp}.${createHmac('sha256', key).update(`v1.${exp}.${ip}`).digest('hex')}`;
+    const app = buildTestApp({
+      publicLiveDemo: true,
+      turnstileSiteKey: '0x4AAAAAAATestSiteKey',
+      turnstileSecretKey: secret,
+      turnstileSessionSeconds: 600
+    });
+    const resetWithCookie = (cookie: string, ip = clientIp) =>
+      request(app)
+        .post('/api/demo/reset')
+        .set('Authorization', `Bearer ${DASHBOARD_TOKEN}`)
+        .set('CF-Connecting-IP', ip)
+        .set('Cookie', cookie);
+    const nowSeconds = Math.floor(Date.now() / 1000);
+
+    const valid = await resetWithCookie(signCookie(nowSeconds + 300));
+    expect(valid.status).toBe(HTTP_STATUS.ACCEPTED);
+    const expiresIn = Number(valid.headers['x-human-session-expires-in']);
+    expect(expiresIn).toBeGreaterThan(290);
+    expect(expiresIn).toBeLessThanOrEqual(300);
+
+    const rejectedCookies: Array<[string, string, string]> = [
+      ['expired', signCookie(nowSeconds - 1), clientIp],
+      ['signed_with_raw_turnstile_secret', signCookie(nowSeconds + 300, secret), clientIp],
+      ['replayed_from_another_ip', signCookie(nowSeconds + 300), '198.51.100.7'],
+      ['outliving_reduced_session_lifetime', signCookie(nowSeconds + 1800), clientIp]
+    ];
+    for (const [label, cookie, ip] of rejectedCookies) {
+      const res = await resetWithCookie(cookie, ip);
+      expect(res.status, label).toBe(HTTP_STATUS.FORBIDDEN);
+      expect(res.body.code, label).toBe('TURNSTILE_REQUIRED');
+      expect(res.headers['x-human-session-expires-in'], label).toBeUndefined();
+    }
+  });
+
+  it('should_not_issue_human_session_cookie_when_session_seconds_is_zero', async () => {
+    const siteverify = nock('https://challenges.cloudflare.com')
+      .post('/turnstile/v0/siteverify')
+      .once()
+      .reply(200, { success: true });
+
+    const app = buildTestApp({
+      publicLiveDemo: true,
+      turnstileSiteKey: '0x4AAAAAAATestSiteKey',
+      turnstileSecretKey: '0x4AAAAAAATestSecretKey',
+      turnstileSessionSeconds: 0
+    });
+
+    const config = await request(app)
+      .get('/api/demo/config')
+      .set('Authorization', `Bearer ${DASHBOARD_TOKEN}`);
+    expect(config.body.humanSessionEnabled).toBe(false);
+
+    const first = await request(app)
+      .post('/api/demo/reset')
+      .set('Authorization', `Bearer ${DASHBOARD_TOKEN}`)
+      .set('CF-Turnstile-Response', 'valid-turnstile-token');
+    expect(first.status).toBe(HTTP_STATUS.ACCEPTED);
+    expect(first.headers['set-cookie']).toBeUndefined();
+    expect(siteverify.isDone()).toBe(true);
+
+    const second = await request(app)
+      .post('/api/demo/reset')
+      .set('Authorization', `Bearer ${DASHBOARD_TOKEN}`);
+    expect(second.status).toBe(HTTP_STATUS.FORBIDDEN);
+    expect(second.body.code).toBe('TURNSTILE_REQUIRED');
+  });
+
+  it('should_reject_human_session_cookie_replayed_from_another_client_ip', async () => {
+    nock('https://challenges.cloudflare.com')
+      .post('/turnstile/v0/siteverify')
+      .once()
+      .reply(200, { success: true });
+
+    const app = buildTestApp({
+      publicLiveDemo: true,
+      turnstileSiteKey: '0x4AAAAAAATestSiteKey',
+      turnstileSecretKey: '0x4AAAAAAATestSecretKey'
+    });
+
+    const first = await request(app)
+      .post('/api/demo/reset')
+      .set('Authorization', `Bearer ${DASHBOARD_TOKEN}`)
+      .set('CF-Connecting-IP', '203.0.113.10')
+      .set('X-Forwarded-Proto', 'https')
+      .set('CF-Turnstile-Response', 'valid-turnstile-token');
+    expect(first.status).toBe(HTTP_STATUS.ACCEPTED);
+    const setCookie = ([] as string[]).concat(first.headers['set-cookie'] ?? []);
+    expect(setCookie[0]).toContain('; Secure');
+    const cookie = setCookie[0]!.split(';')[0]!;
+
+    const sameClient = await request(app)
+      .post('/api/demo/reset')
+      .set('Authorization', `Bearer ${DASHBOARD_TOKEN}`)
+      .set('CF-Connecting-IP', '203.0.113.10')
+      .set('Cookie', cookie);
+    expect(sameClient.status).toBe(HTTP_STATUS.ACCEPTED);
+
+    const otherClient = await request(app)
+      .post('/api/demo/reset')
+      .set('Authorization', `Bearer ${DASHBOARD_TOKEN}`)
+      .set('CF-Connecting-IP', '198.51.100.7')
+      .set('Cookie', cookie);
+    expect(otherClient.status).toBe(HTTP_STATUS.FORBIDDEN);
+    expect(otherClient.body.code).toBe('TURNSTILE_REQUIRED');
   });
 
   it('should reject partial Turnstile configuration (siteKey without secretKey or vice versa)', () => {
