@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import config from '../docusaurus.config.js';
 import sidebars from '../sidebars.js';
 import robotsTxtPlugin, { buildRobotsTxt } from '../src/plugins/robots-txt.js';
@@ -106,10 +106,17 @@ describe('ZeroMTTR Docusaurus manual integrity', () => {
     }
   });
 
-  it('should_default_site_url_to_first_level_docs_subdomain_covered_by_universal_ssl', () => {
+  it('should_default_site_url_to_first_level_docs_subdomain_covered_by_universal_ssl', async () => {
     // A second-level host (docs.zeromttr.agjworks.com) has no edge certificate on the Cloudflare free plan
     // and does not resolve, which would poison canonical, hreflang, og:url and sitemap URLs
-    expect(config.url).toBe(process.env.ZEROMTTR_DOCS_URL || 'https://docs-zeromttr.agjworks.com');
+    vi.stubEnv('ZEROMTTR_DOCS_URL', '');
+    vi.resetModules();
+    try {
+      const { default: freshConfig } = await import('../docusaurus.config.js');
+      expect(freshConfig.url).toBe('https://docs-zeromttr.agjworks.com');
+    } finally {
+      vi.unstubAllEnvs();
+    }
     const dockerfile = readFileSync(resolve(APP_ROOT, 'Dockerfile'), 'utf8');
     expect(dockerfile).toContain('ARG ZEROMTTR_DOCS_URL="https://docs-zeromttr.agjworks.com"');
     expect(dockerfile).not.toContain('docs.zeromttr.agjworks.com');

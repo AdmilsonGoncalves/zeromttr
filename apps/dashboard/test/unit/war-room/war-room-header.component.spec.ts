@@ -83,7 +83,7 @@ describe('WarRoomHeaderComponent', () => {
       'https://docs-zeromttr.agjworks.com/es-ES/'
     );
     expect(resolveDocsManualUrl(Language.PT_BR, { hostname: 'zeromttr.company.io' })).toBe(
-      'https://docs-zeromttr.company.io/'
+      'https://docs.zeromttr.company.io/'
     );
     expect(resolveDocsManualUrl(Language.PT_BR, { hostname: 'localhost' })).toBe(
       'http://localhost:4300/'
@@ -111,16 +111,12 @@ describe('WarRoomHeaderComponent', () => {
         hostname: 'ops.example.test'
       })
     ).toBe('https://manual.example.test/');
-    // A host that already is the docs host is used as-is (both first-level and legacy dotted forms)
-    expect(resolveDocsManualUrl(Language.PT_BR, { hostname: 'docs-ops.example.test' })).toBe(
-      'https://docs-ops.example.test/'
-    );
     expect(
       resolveDocsManualUrl(Language.ES_ES, {
         runtimeDocsDomain: '__ZEROMTTR_DOCS_DOMAIN__',
         hostname: 'ops.example.test'
       })
-    ).toBe('https://docs-ops.example.test/es-ES/');
+    ).toBe('https://docs.ops.example.test/es-ES/');
   });
 
   it('should_update_docs_manual_url_signal_when_ui_language_changes_and_render_external_link', () => {

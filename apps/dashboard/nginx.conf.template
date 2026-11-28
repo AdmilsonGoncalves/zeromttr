@@ -67,7 +67,6 @@ server {
     }
 
     location = /sitemap.xml {
-        default_type application/xml;
         return 200 '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>$zeromttr_public_scheme://$host/</loc></url>\n</urlset>\n';
     }
 

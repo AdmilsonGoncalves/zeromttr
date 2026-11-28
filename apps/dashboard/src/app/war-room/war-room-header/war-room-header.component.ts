@@ -22,8 +22,9 @@ import { DemoSettingsComponent } from '../../shared/demo-settings/demo-settings.
 import { LocaleSwitcherComponent } from '../../shared/locale-switcher/locale-switcher.component.js';
 import { SystemSettingsComponent } from '../../shared/system-settings/system-settings.component.js';
 
-// First-level host: deeper names (docs.zeromttr.agjworks.com) lack an edge certificate on Cloudflare's free plan
+// Reference deployment: first-level host, since docs.zeromttr.agjworks.com lacks a free Cloudflare edge certificate
 const DEFAULT_PROD_DOCS_URL = 'https://docs-zeromttr.agjworks.com';
+const REFERENCE_DASHBOARD_HOST = 'zeromttr.agjworks.com';
 const DEFAULT_LOCAL_DOCS_URL = 'http://localhost:4300';
 const RUNTIME_DOCS_DOMAIN_PLACEHOLDER = '__ZEROMTTR_DOCS_DOMAIN__';
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
@@ -79,11 +80,12 @@ export function resolveDocsManualUrl(
     baseUrl = runtimeBaseUrl;
   } else if (isNonEmptyString(normalizedHost) && LOCAL_HOSTNAMES.has(normalizedHost)) {
     baseUrl = DEFAULT_LOCAL_DOCS_URL;
+  } else if (normalizedHost === REFERENCE_DASHBOARD_HOST) {
+    baseUrl = DEFAULT_PROD_DOCS_URL;
   } else if (isNonEmptyString(normalizedHost) && isCustomPublicDomain(normalizedHost)) {
-    baseUrl =
-      normalizedHost.startsWith('docs.') || normalizedHost.startsWith('docs-')
-        ? `https://${normalizedHost}`
-        : `https://docs-${normalizedHost}`;
+    baseUrl = normalizedHost.startsWith('docs.')
+      ? `https://${normalizedHost}`
+      : `https://docs.${normalizedHost}`;
   }
 
   let localePath = '/';
