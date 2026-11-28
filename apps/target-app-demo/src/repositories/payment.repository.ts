@@ -28,7 +28,7 @@ export class PaymentRepository {
   private waitingWaiters = 0;
   private pendingCleanups = new Set<() => void>();
 
-  // Pool Configuration (Restored to baseline v2.14.7: max 10)
+  // Pool Configuration (Restored Baseline v2.14.7: max 10)
   private healthyMaxConnections = 10;
   private degradedMaxConnections = 2;
   private acquireTimeoutMs = parseNumber(process.env.DB_ACQUIRE_TIMEOUT_MS, 150);
@@ -177,6 +177,8 @@ export class PaymentRepository {
         await new Promise((resolve) => setTimeout(resolve, effectiveDelay));
 
         const payment = await this.executePaymentInsert(client, input);
+
+        // (client.release() is intentionally omitted here in degraded mode)
 
         telemetry.endSpan(span, { code: SpanStatusCode.OK });
         return payment;
