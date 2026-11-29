@@ -25,7 +25,7 @@ TARGET_BASE_BRANCH=main
 TARGET_SERVICE_PATH=apps/minha-api-pedidos
 ```
 
-> O `mcp-server` lê `TARGET_GITHUB_REPO`, `TARGET_BASE_BRANCH` e `TARGET_SERVICE_PATH` para consultar diffs e abrir PRs; o orquestrador também aceita `TARGET_REPO_URL` como URL completa exibida no War Room.
+> O `mcp-server` lê `TARGET_GITHUB_REPO` e `TARGET_BASE_BRANCH` para consultar diffs e abrir PRs; o orquestrador envia `TARGET_SERVICE_PATH` em cada inspeção para limitar o diff à pasta do serviço e também aceita `TARGET_REPO_URL` como URL completa exibida no War Room.
 
 ## Escolha o modo de monitoramento de status
 
@@ -90,7 +90,7 @@ Exemplo de resposta JSON esperada em `GET /ops/status`:
 }
 ```
 
-Os campos `version`, `previousHealthyVersion`, `suspectFilePath` e `metrics` enriquecem o War Room e orientam a investigação do orquestrador, enquanto `TARGET_GITHUB_REPO`, `TARGET_BASE_BRANCH` e `TARGET_SERVICE_PATH` definem onde o servidor MCP abre os Pull Requests.
+Os campos `version`, `previousHealthyVersion`, `suspectFilePath` e `metrics` enriquecem o War Room e orientam a investigação do orquestrador, enquanto `TARGET_GITHUB_REPO` e `TARGET_BASE_BRANCH` definem onde o servidor MCP abre os Pull Requests e `TARGET_SERVICE_PATH` delimita a pasta do serviço analisada no diff.
 
 :::tip Desativando o modo demonstração em produção
 Para ambientes reais, defina `ENABLE_DEMO_MODE=false`. Isso oculta o painel **Demonstração** no War Room e desabilita completamente as rotas de simulação no servidor, mantendo o painel **Configurações** e todo o fluxo de remediação ativos.

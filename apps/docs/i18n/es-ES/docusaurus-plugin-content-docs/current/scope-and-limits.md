@@ -55,7 +55,7 @@ La versión actual está diseñada como una plataforma ligera y _self-hosted_ de
 - **Sin alta disponibilidad multinodo:** el orquestador, el servidor MCP y el stack LGTM operan en contenedores individuales mediante Docker Compose.
 - **Persistencia ligera:**
   - **Configuraciones en tiempo real y auditoría:** almacenadas en una base **SQLite local** dentro del volumen del orquestador;
-  - **Historial de incidentes:** mantenido en memoria con instantánea en archivo JSON (sin base relacional dedicada a retención de largo plazo);
+  - **Historial de incidentes:** persistido en un archivo JSON en el volumen del orquestador (`INCIDENT_STORE_PATH`), conservando los 200 más recientes; los incidentes interrumpidos a mitad del pipeline por un reinicio se marcan como `FAILED` al arrancar (sin base relacional dedicada a retención de largo plazo);
   - **Métricas, logs y trazas (stack LGTM):** retención de corto plazo orientada a investigación operativa reciente (24 horas por defecto en Prometheus).
 
 ## 5. Separación entre Demostración y Producción

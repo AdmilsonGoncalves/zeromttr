@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import nock from 'nock';
 import { McpClientAdapter } from '../../../src/adapters/mcp.client.js';
-import { FileIncidentRepository } from '../../../src/adapters/repo.file.js';
+import { FileIncidentRepository, MAX_RETAINED_INCIDENTS } from '../../../src/adapters/repo.file.js';
 import { HttpTargetStatusAdapter } from '../../../src/adapters/target-status.http.js';
 import { DeterministicFallbackReasoningAdapter } from '../../../src/adapters/llm.fallback.js';
 import { TypeScriptPatchSyntaxValidator } from '../../../src/adapters/patch-syntax-validator.js';
@@ -184,6 +184,35 @@ describe('Adapters Unit Tests', () => {
       const reloadedRepo = new FileIncidentRepository(tempFile);
       const fromFile = await reloadedRepo.findById('inc-repo-001');
       expect(fromFile?.id).toBe('inc-repo-001');
+    });
+
+    it('should keep at most the retention limit by evicting the oldest terminal incidents first', async () => {
+      const repo = new FileIncidentRepository();
+      const openIncident = new Incident({
+        id: 'inc-retention-open',
+        service: 'api-pagamentos-core',
+        severity: 'critical',
+        fingerprint: 'alert:retention-open',
+        state: IncidentState.NOTIFIED
+      });
+      await repo.save(openIncident);
+      for (let i = 0; i <= MAX_RETAINED_INCIDENTS; i++) {
+        await repo.save(
+          new Incident({
+            id: `inc-retention-${i}`,
+            service: 'api-pagamentos-core',
+            severity: 'critical',
+            fingerprint: `alert:retention-${i}`,
+            state: IncidentState.FAILED
+          })
+        );
+      }
+
+      expect((await repo.findAll()).length).toBe(MAX_RETAINED_INCIDENTS);
+      expect(await repo.findById('inc-retention-open')).not.toBeNull();
+      expect(await repo.findById('inc-retention-0')).toBeNull();
+      expect(await repo.findById('inc-retention-1')).toBeNull();
+      expect(await repo.findById(`inc-retention-${MAX_RETAINED_INCIDENTS}`)).not.toBeNull();
     });
 
     it('should keep the decision expiry of a notified incident after reload', async () => {

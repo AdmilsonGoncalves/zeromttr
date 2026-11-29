@@ -105,8 +105,14 @@ const MAX_TELEMETRY_HISTORY_POINTS = 45;
 const GRAFANA_ALERT_WAIT_WARNING_SECONDS = 45;
 const HUMAN_SESSION_EXPIRES_IN_HEADER = 'X-Human-Session-Expires-In';
 const HUMAN_SESSION_EXPIRY_MARGIN_SECONDS = 5;
-// A hung status request must not freeze polling, which skips ticks while a poll is pending
-const TARGET_STATUS_TIMEOUT_MS = 5_000;
+const TERMINAL_INCIDENT_STATES: ReadonlySet<string> = new Set([
+  IncidentState.RESOLVED,
+  IncidentState.REJECTED,
+  IncidentState.FAILED
+]);
+// A hung status request must not freeze polling, which skips ticks while a poll is pending. Longer than the backend's
+// own target probe (up to ~20 s with the fallback) so an UNREACHABLE answer still arrives.
+const TARGET_STATUS_TIMEOUT_MS = 25_000;
 
 /**
  * Signal-based state manager handling SSE incident streaming, polling, demo triggers, and signed decisions.
@@ -769,6 +775,10 @@ export class IncidentService {
     }
 
     this.bumpIncidentGeneration(incidentId);
+    // Events for an incident other than the one on screen must not drive its visual state
+    if (this.currentIncident()?.id !== incidentId) {
+      return false;
+    }
     this.currentIncident.update((curr) => {
       if (!curr || curr.id !== incidentId) {
         return curr;
@@ -800,14 +810,21 @@ export class IncidentService {
   }
 
   private handleTransitionEvent(payload: IncidentTransitionEvent, baseUrl: string): void {
-    const applied = this.patchCurrentIncident(payload.incidentId, baseUrl, true, (curr) => ({
-      ...curr,
-      state: payload.to,
-      transitions: [
-        ...curr.transitions,
-        { from: payload.from, to: payload.to, at: payload.at, reason: payload.reason }
-      ]
-    }));
+    // A terminal transition of another incident (e.g. a demo reset closing stale ones) must not pull the view away
+    const hydrateIfMissing = !TERMINAL_INCIDENT_STATES.has(payload.to);
+    const applied = this.patchCurrentIncident(
+      payload.incidentId,
+      baseUrl,
+      hydrateIfMissing,
+      (curr) => ({
+        ...curr,
+        state: payload.to,
+        transitions: [
+          ...curr.transitions,
+          { from: payload.from, to: payload.to, at: payload.at, reason: payload.reason }
+        ]
+      })
+    );
     if (applied) {
       this.enqueueVisualState(payload.to);
     }
@@ -1026,7 +1043,9 @@ export class IncidentService {
         this.loadError.set(`Failed to fetch target status: HTTP ${res.status}`);
       }
     } catch (err) {
-      this.loadError.set(toErrorMessage(err));
+      if (requestSeq === this.targetStatusRequestSeq) {
+        this.loadError.set(toErrorMessage(err));
+      }
     }
   }
 

@@ -42,6 +42,19 @@ describe('error.utils', () => {
       expect(redactSecrets(input)).toBe(expected);
     });
 
+    it.each([
+      ['double', String.raw`{"password":"a\"hunter2"}`, `{"password":"[REDACTED]"}`],
+      ['single', String.raw`{'secret':'a\'hunter2'}`, `{'secret':"[REDACTED]"}`]
+    ])(
+      'should redact the whole %s-quoted secret even when it contains escaped quotes',
+      (_quote, input, expected) => {
+        const redacted = redactSecrets(input);
+
+        expect(redacted).not.toContain('hunter2');
+        expect(redacted).toBe(expected);
+      }
+    );
+
     it('should collapse whitespace and keep harmless text intact', () => {
       expect(redactSecrets('  MCP tool   timed out\n after 10s  ')).toBe(
         'MCP tool timed out after 10s'

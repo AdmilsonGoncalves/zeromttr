@@ -74,6 +74,17 @@ const PersistedIncidentSchema = z
   .passthrough();
 
 /**
+ * Maximum incidents kept in memory and in the persisted store.
+ */
+export const MAX_RETAINED_INCIDENTS = 200;
+
+const TERMINAL_STATES: ReadonlySet<IncidentState> = new Set([
+  IncidentState.RESOLVED,
+  IncidentState.REJECTED,
+  IncidentState.FAILED
+]);
+
+/**
  * In-memory incident repository with optional atomic JSON file persistence for replay and restart recovery.
  */
 export class FileIncidentRepository implements IncidentRepository {
@@ -169,6 +180,7 @@ export class FileIncidentRepository implements IncidentRepository {
    */
   public async save(incident: Incident): Promise<void> {
     this.store.set(incident.id, incident);
+    this.evictOldestTerminalIncidents(incident.id);
     if (this.filePath) {
       try {
         const dir = path.dirname(this.filePath);
@@ -186,6 +198,24 @@ export class FileIncidentRepository implements IncidentRepository {
           filePath: this.filePath,
           message: toErrorMessage(err, 'Failed to persist incidents')
         });
+      }
+    }
+  }
+
+  /**
+   * Bounds the store (and the persisted file rewritten on every save) by dropping the oldest finished incidents;
+   * open incidents and the one being saved are never evicted.
+   */
+  private evictOldestTerminalIncidents(savedId: string): void {
+    if (this.store.size <= MAX_RETAINED_INCIDENTS) {
+      return;
+    }
+    for (const [id, candidate] of this.store) {
+      if (this.store.size <= MAX_RETAINED_INCIDENTS) {
+        return;
+      }
+      if (id !== savedId && TERMINAL_STATES.has(candidate.state)) {
+        this.store.delete(id);
       }
     }
   }

@@ -10,6 +10,9 @@ import type { HandleAlert } from '../../src/application/handle-alert.js';
 import type { OrchestratorWorkflow } from '../../src/application/orchestrator-workflow.js';
 import type { RecordDecision } from '../../src/application/record-decision.js';
 import { createApp } from '../../src/http/app.js';
+import { TransitionReason } from '../../src/domain/incident-enums.js';
+import { IncidentState } from '../../src/domain/incident-state.js';
+import { Incident } from '../../src/domain/incident.js';
 import { registerApiRateLimits } from '../../src/http/rate-limit.js';
 import { bootstrap } from '../../src/main.js';
 import type { TargetStatusPort } from '../../src/ports/target-status.port.js';
@@ -206,6 +209,78 @@ describe('createApp composition and rate-limit wiring', () => {
       }
     }
   );
+
+  it('should ship distinct token placeholders in the env template so a copied .env still boots', () => {
+    const templatePath = path.resolve(import.meta.dirname, '../../../../.env.prod.template');
+    const template = fs.readFileSync(templatePath, 'utf8');
+    const valueOf = (key: string): string =>
+      template.match(new RegExp(`^${key}=(.*)$`, 'm'))?.[1]?.trim() ?? '';
+    const placeholders = ['GRAFANA_WEBHOOK_TOKEN', 'DASHBOARD_API_TOKEN', 'MCP_AUTH_TOKEN'].map(
+      valueOf
+    );
+
+    expect(placeholders.every((value) => value.length > 0)).toBe(true);
+    expect(new Set(placeholders).size).toBe(placeholders.length);
+  });
+
+  it('should fail an incident persisted mid-pipeline when the orchestrator boots again', async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zeromttr-boot-reconcile-'));
+    const storePath = path.join(tempDir, 'incidents.json');
+    const interrupted = new Incident({
+      id: 'inc-boot-interrupted',
+      service: 'api-pagamentos-core',
+      severity: 'critical',
+      fingerprint: 'alert:boot-interrupted',
+      state: IncidentState.REMEDIATING
+    });
+    fs.writeFileSync(storePath, JSON.stringify([interrupted.toDetail()]), 'utf-8');
+    const previousStore = process.env.INCIDENT_STORE_PATH;
+    const previousToken = process.env.DASHBOARD_API_TOKEN;
+    process.env.INCIDENT_STORE_PATH = storePath;
+    process.env.DASHBOARD_API_TOKEN = 'test-boot-reconcile-token';
+    const server = bootstrap(0);
+
+    try {
+      await new Promise<void>((resolve) => {
+        if (server.listening) {
+          resolve();
+          return;
+        }
+        server.once('listening', () => resolve());
+      });
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        throw new Error('Expected TCP address');
+      }
+
+      const res = await fetch(`http://127.0.0.1:${address.port}/api/incidents/${interrupted.id}`, {
+        headers: { Authorization: 'Bearer test-boot-reconcile-token' }
+      });
+      const body = (await res.json()) as {
+        state: IncidentState;
+        transitions: Array<{ reason?: string }>;
+      };
+
+      expect(res.status).toBe(HTTP_STATUS.OK);
+      expect(body.state).toBe(IncidentState.FAILED);
+      expect(body.transitions.at(-1)?.reason).toBe(TransitionReason.INTERRUPTED_BY_RESTART);
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
+      if (previousStore === undefined) {
+        delete process.env.INCIDENT_STORE_PATH;
+      } else {
+        process.env.INCIDENT_STORE_PATH = previousStore;
+      }
+      if (previousToken === undefined) {
+        delete process.env.DASHBOARD_API_TOKEN;
+      } else {
+        process.env.DASHBOARD_API_TOKEN = previousToken;
+      }
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
 
   it('should_end_open_SSE_streams_when_server_close_is_called_without_deadlocking', async () => {
     process.env.DASHBOARD_API_TOKEN = 'test-sse-shutdown-token';

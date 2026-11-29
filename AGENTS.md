@@ -65,7 +65,7 @@ docker compose up -d
 - **Prioridade:** Testes de integração e E2E primeiro (`test/integration/`). Testes unitários (`test/unit/`) são reservados estritamente para funções puras de apoio (Módulo-11, regexes ANATEL/BACEN, FinOps, renderizador de templates).
 - **Helpers:** Criar helpers reutilizáveis em `test/helpers/` antes das suítes de teste, sem duplicar chamadas HTTP Supertest ou montagens de payload.
 - **TDD:** Escrever os _Happy Paths_ e _Unhappy Paths_ antes do código de produção (Red → Green → Refactor), utilizando tabelas parametrizadas (`it.each`) para regexes e validações.
-- **Nomenclatura:** Nomear os casos de teste pelo comportamento esperado (`should_...`).
+- **Nomenclatura:** Nomear os casos de teste pelo comportamento esperado, em frase com espaços (`should keep the decision expiry after reload`), nunca em `should_snake_case`.
 - **Proibição:** É estritamente proibido chamar APIs externas reais (Gemini, GitHub, Resend) na suíte automatizada. Utilizar interceptadores HTTP (`nock`).
 
 ---

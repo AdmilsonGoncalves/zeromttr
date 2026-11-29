@@ -71,7 +71,7 @@ Arquivo curto, imperativo e escrito em português, lido por todo agente de codif
    - *Testing Trophy*: integração e E2E primeiro; testes unitários apenas para funções puras de apoio.
    - Criar os helpers em `test/helpers/` **antes** das suítes, sem repetir chamadas HTTP.
    - Escrever os *Happy Paths* e *Unhappy Paths* **antes** do código (Red → Green → Refactor), com tabelas `it.each` para regexes e validações.
-   - Nomear testes pelo comportamento (`should_...`).
+   - Nomear testes pelo comportamento, em frase com espaços (`should ...`).
    - **Proibido** chamar APIs externas reais (Gemini, GitHub, Resend) na suíte automatizada.
 5. **Regras de Segurança Inegociáveis:**
    - Nunca commitar segredos, `.env` ou `docs/apoio/`.
@@ -131,7 +131,6 @@ ENABLE_DEMO_MODE=true
 REQUIRE_DEMO_KEY=true
 LIVE_DEMO_KEY=
 DEMO_COOLDOWN_MS=120000
-PUBLIC_BASE_URL=http://localhost:8080
 PUBLIC_DASHBOARD_URL=http://localhost:4200
 
 # Orchestrator -> MCP & Target Workload

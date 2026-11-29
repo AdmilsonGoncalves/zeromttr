@@ -24,7 +24,10 @@ export function redactSecrets(rawMessage: string): string {
     .replace(/\s+/g, ' ')
     .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, '$1[REDACTED]@')
     .replace(
-      new RegExp(`(\\b(?:${SECRET_KEY_NAMES})["']?\\s*[=:]\\s*)(?:"[^"]*"|'[^']*')`, 'gi'),
+      new RegExp(
+        `(\\b(?:${SECRET_KEY_NAMES})["']?\\s*[=:]\\s*)(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*')`,
+        'gi'
+      ),
       '$1"[REDACTED]"'
     )
     .replace(
