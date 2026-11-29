@@ -46,13 +46,6 @@ export const RAW_PRE_COLLECTOR_LOG =
 export const MASKED_POST_OTTL_LOG =
   '2026-11-10T16:20:00.123Z [ERROR] [api-pagamentos-core] [trace_id=4bf92f3577b34da6a3ce929d0e0e4736] Payment failed for payer CPF [REDACTED_CPF] merchant CNPJ [REDACTED_CNPJ] phone [REDACTED_PHONE] Bearer [REDACTED_JWT]: pool connection acquire timeout after 4710ms';
 
-export const TimelineStepStatus = {
-  COMPLETED: 'completed',
-  IN_PROGRESS: 'in-progress',
-  PENDING: 'pending'
-} as const;
-export type TimelineStepStatus = (typeof TimelineStepStatus)[keyof typeof TimelineStepStatus];
-
 export const UiSeverity = {
   SUCCESS: 'success',
   INFO: 'info',

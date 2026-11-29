@@ -4,7 +4,6 @@ export const PT_TRANSLATIONS: TranslationDictionary = {
   // === App, Header & Mode Controls ===
   appTitle: 'ZeroMTTR — War Room',
   appSubtitle: 'Remediação Autônoma de Incidentes & Governança Humana',
-  headerMenuBtn: 'Menu',
   headerMenuAriaLabel: 'Abrir demonstração',
   sseConnected: 'SSE Conectado',
   sseOffline: 'SSE Desconectado',
@@ -49,28 +48,6 @@ export const PT_TRANSLATIONS: TranslationDictionary = {
   finopsTokensSaved: 'Tokens poupados',
   finopsBytesFetched: 'Bytes Brutos Coletados',
   finopsBytesSent: 'Bytes Compactados Enviados',
-
-  // === Pipeline & Remediation Steps ===
-  pipelineTitle: 'Pipeline de Remediação ao Vivo',
-  step1Title: 'Webhook Grafana Recebido',
-  step1Desc: 'Alerta de latência p99 e taxa de erro 5xx recebido da stack LGTM.',
-  step2Title: 'PromQL & Exemplar Trace ID Coletados',
-  step2Desc: 'Série temporal analisada com redução FinOps (+25%) e exemplar extraído (+25%).',
-  step3Title: 'Span Crítico Isolado no Tempo',
-  step3Desc: 'Tempo isolou o span com erro pg.pool.acquire de 4.71s (+25%).',
-  step4Title: 'Log Mascarado Extraído do Loki',
-  step4Desc: 'Log de erro filtrado por trace_id com PII mascarada na borda via OTTL.',
-  step5Title: 'Deploy Diff Inspecionado no GitHub',
-  step5Desc:
-    'Diff v2.14.7...v2.14.8 correlacionado à alteração de pool no repositório (+25% ⇒ 4/4 Sinais).',
-  step6Title: 'Prompt Validado pelo PiiPromptGuard',
-  step6Desc: 'Auditoria fail-closed de CPF, CNPJ, PIX e JWT: 0 vazamentos residuais.',
-  step7Title: 'Síntese RCA/Patch & PR Aberto',
-  step7Desc:
-    'Gemini LLM sintetizou a causa raiz cirúrgica e branch hotfix/zeromttr-* aberta no GitHub.',
-  step8Title: 'Post-Mortem Enviado via Resend',
-  step8Desc:
-    'Relatório executivo entregue ao plantonista com link HMAC em #fragment para aprovação.',
 
   // === Remediation Flow & Hints ===
   fsmFlowLabel: 'Fluxo de Remediação',
@@ -176,8 +153,6 @@ export const PT_TRANSLATIONS: TranslationDictionary = {
   hmacExpiredError: 'Link de decisão HMAC expirou',
 
   // === Target Telemetry & Healthy Traffic ===
-  healthyTrafficStartBtn: '▶ Tráfego Saudável',
-  healthyTrafficStopBtn: '⏹ Parar Tráfego',
   healthyTrafficActiveBadge: 'Tráfego Ativo',
   healthyTrafficIdleBadge: 'Ocioso',
   targetTelemetryLabel: 'Telemetria Alvo',
@@ -214,10 +189,6 @@ export const PT_TRANSLATIONS: TranslationDictionary = {
     'Verificação humana pendente — as ações de demonstração seguem bloqueadas.',
   turnstileReopenBtn: 'Verificar',
   tooltipTurnstilePending: 'Aguardando conclusão do desafio de verificação humana.',
-  tooltipModeSelector:
-    'Alterna entre Modo Live (Gemini, GitHub e Resend reais) e Modo Replay (execução gravada).',
-  tooltipLiveKeyInput:
-    'Informe a chave LIVE_DEMO_KEY configurada no servidor para liberar o Modo Live.',
   tooltipSimulateIncident:
     'Inicia o incidente: degrada o serviço alvo (v2.14.8) no Modo Live ou executa a gravação no Modo Replay.',
   tooltipRestoreService:

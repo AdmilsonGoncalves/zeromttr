@@ -4,7 +4,6 @@ export const EN_TRANSLATIONS: TranslationDictionary = {
   // === App, Header & Mode Controls ===
   appTitle: 'ZeroMTTR — War Room',
   appSubtitle: 'Autonomous Incident Remediation & Human-in-the-Loop Governance',
-  headerMenuBtn: 'Menu',
   headerMenuAriaLabel: 'Open demo',
   sseConnected: 'SSE Connected',
   sseOffline: 'SSE Offline',
@@ -48,27 +47,6 @@ export const EN_TRANSLATIONS: TranslationDictionary = {
   finopsTokensSaved: 'Tokens saved',
   finopsBytesFetched: 'Raw Bytes Fetched',
   finopsBytesSent: 'Compacted Bytes Sent',
-
-  // === Pipeline & Remediation Steps ===
-  pipelineTitle: 'Live Remediation Pipeline',
-  step1Title: 'Grafana Webhook Received',
-  step1Desc: 'Latency p99 anomaly and 5xx error rate webhook received from LGTM stack.',
-  step2Title: 'PromQL & Exemplar Trace ID Collected',
-  step2Desc: 'Time series analyzed with FinOps reduction (+25%) and exemplar extracted (+25%).',
-  step3Title: 'Critical Span Isolated in Tempo',
-  step3Desc: 'Tempo isolated pg.pool.acquire error span taking 4.71s (+25%).',
-  step4Title: 'Masked Log Extracted from Loki',
-  step4Desc: 'Correlated error log extracted with PII masked at edge via OTTL.',
-  step5Title: 'Deploy Diff Inspected on GitHub',
-  step5Desc:
-    'Diff v2.14.7...v2.14.8 correlated with pool acquire changes in repository (+25% ⇒ 4/4 Signals).',
-  step6Title: 'Prompt Validated by PiiPromptGuard',
-  step6Desc: 'Fail-closed audit for CPF, CNPJ, PIX, and JWT: 0 residual leaked patterns.',
-  step7Title: 'RCA/Patch Synthesis & GitHub PR Opened',
-  step7Desc: 'Gemini LLM synthesized surgical root cause and opened hotfix/zeromttr-* branch.',
-  step8Title: 'Post-Mortem Dispatched via Resend',
-  step8Desc:
-    'Executive report delivered to on-call engineer with HMAC #fragment link for approval.',
 
   // === Remediation Flow & Hints ===
   fsmFlowLabel: 'Remediation Flow',
@@ -174,8 +152,6 @@ export const EN_TRANSLATIONS: TranslationDictionary = {
   hmacExpiredError: 'HMAC decision link has expired',
 
   // === Target Telemetry & Healthy Traffic ===
-  healthyTrafficStartBtn: '▶ Healthy Traffic',
-  healthyTrafficStopBtn: '⏹ Stop Traffic',
   healthyTrafficActiveBadge: 'Traffic Active',
   healthyTrafficIdleBadge: 'Idle',
   targetTelemetryLabel: 'Target Telemetry',
@@ -211,9 +187,6 @@ export const EN_TRANSLATIONS: TranslationDictionary = {
   turnstileDismissedNotice: 'Human verification pending — demo actions stay locked.',
   turnstileReopenBtn: 'Verify',
   tooltipTurnstilePending: 'Awaiting completion of the human verification challenge.',
-  tooltipModeSelector:
-    'Switch between Live Mode (real Gemini, GitHub, and Resend) and Replay Mode (recorded run).',
-  tooltipLiveKeyInput: 'Enter the server LIVE_DEMO_KEY to authorize actions in Live API Mode.',
   tooltipSimulateIncident:
     'Starts the incident: degrades the target service (v2.14.8) in Live Mode or plays the recorded run in Replay Mode.',
   tooltipRestoreService: 'Clears pool saturation chaos and restores the target service to healthy.',

@@ -11,7 +11,6 @@ export interface TranslationDictionary {
   // === App, Header & Mode Controls ===
   appTitle: string;
   appSubtitle: string;
-  headerMenuBtn: string;
   headerMenuAriaLabel: string;
   sseConnected: string;
   sseOffline: string;
@@ -55,25 +54,6 @@ export interface TranslationDictionary {
   finopsTokensSaved: string;
   finopsBytesFetched: string;
   finopsBytesSent: string;
-
-  // === Pipeline & Remediation Steps ===
-  pipelineTitle: string;
-  step1Title: string;
-  step1Desc: string;
-  step2Title: string;
-  step2Desc: string;
-  step3Title: string;
-  step3Desc: string;
-  step4Title: string;
-  step4Desc: string;
-  step5Title: string;
-  step5Desc: string;
-  step6Title: string;
-  step6Desc: string;
-  step7Title: string;
-  step7Desc: string;
-  step8Title: string;
-  step8Desc: string;
 
   // === FSM Flow & Hints ===
   fsmFlowLabel: string;
@@ -168,8 +148,6 @@ export interface TranslationDictionary {
   hmacExpiredError: string;
 
   // === Target Telemetry & Healthy Traffic ===
-  healthyTrafficStartBtn: string;
-  healthyTrafficStopBtn: string;
   healthyTrafficActiveBadge: string;
   healthyTrafficIdleBadge: string;
   targetTelemetryLabel: string;
@@ -202,8 +180,6 @@ export interface TranslationDictionary {
   turnstileDismissedNotice: string;
   turnstileReopenBtn: string;
   tooltipTurnstilePending: string;
-  tooltipModeSelector: string;
-  tooltipLiveKeyInput: string;
   tooltipSimulateIncident: string;
   tooltipRestoreService: string;
   tooltipLanguageSelector: string;

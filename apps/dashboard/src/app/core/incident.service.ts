@@ -6,6 +6,7 @@ import {
   isNonEmptyArray,
   isNonEmptyString,
   isNumber,
+  MAX_TIMER_DELAY_MS,
   percentage,
   round,
   safeJsonParse,
@@ -35,7 +36,6 @@ import {
   type IncidentRemediationEvent,
   IncidentState,
   type IncidentTransitionEvent,
-  ReasoningProvider,
   type ReasoningSource,
   type SimulateDecisionPayload,
   type TargetCapabilities,
@@ -43,23 +43,12 @@ import {
   type TargetStatusResponse
 } from './contract.js';
 import {
+  DashboardApiErrorCode,
   DecisionUiStatus,
   FsmStageStatus,
-  FsmVirtualState,
-  TimelineStepStatus,
-  UiSeverity
+  FsmVirtualState
 } from './constants.js';
 import type { TranslationDictionary } from './i18n/i18n.service.js';
-
-export interface TimelineStepItem {
-  id: number;
-  titleKey: keyof TranslationDictionary;
-  descKey: keyof TranslationDictionary;
-  status: TimelineStepStatus;
-  icon: string;
-  badge?: string;
-  badgeSeverity?: UiSeverity;
-}
 
 export interface DemoActionResult {
   ok: boolean;
@@ -118,7 +107,6 @@ const HUMAN_SESSION_EXPIRES_IN_HEADER = 'X-Human-Session-Expires-In';
 const HUMAN_SESSION_EXPIRY_MARGIN_SECONDS = 5;
 // A hung status request must not freeze polling, which skips ticks while a poll is pending
 const TARGET_STATUS_TIMEOUT_MS = 5_000;
-const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 /**
  * Signal-based state manager handling SSE incident streaming, polling, demo triggers, and signed decisions.
@@ -476,177 +464,6 @@ export class IncidentService {
       return 'fsmHintFailed';
     }
     return 'fsmHintActive';
-  });
-
-  readonly timelineSteps = computed<TimelineStepItem[]>(() => {
-    const incident = this.currentIncident();
-    const state: IncidentState | null = incident?.state ?? null;
-
-    const isDone = (targetStates: IncidentState[]): boolean => {
-      return state !== null && targetStates.includes(state);
-    };
-
-    const isCurrent = (targetState: IncidentState): boolean => {
-      return state !== null && state === targetState;
-    };
-
-    const rca = incident?.rca;
-
-    const steps: TimelineStepItem[] = [
-      {
-        id: 1,
-        titleKey: 'step1Title',
-        descKey: 'step1Desc',
-        status: isDone([
-          IncidentState.RECEIVED,
-          IncidentState.INVESTIGATING,
-          IncidentState.ENRICHING,
-          IncidentState.REMEDIATING,
-          IncidentState.AWAITING_PR,
-          IncidentState.NOTIFIED,
-          IncidentState.RESOLVED,
-          IncidentState.REJECTED
-        ])
-          ? 'completed'
-          : 'pending',
-        icon: 'pi pi-bolt',
-        badge: 'p99 > 2000ms',
-        badgeSeverity: 'danger'
-      },
-      {
-        id: 2,
-        titleKey: 'step2Title',
-        descKey: 'step2Desc',
-        status: isDone([
-          IncidentState.INVESTIGATING,
-          IncidentState.ENRICHING,
-          IncidentState.REMEDIATING,
-          IncidentState.AWAITING_PR,
-          IncidentState.NOTIFIED,
-          IncidentState.RESOLVED,
-          IncidentState.REJECTED
-        ])
-          ? 'completed'
-          : isCurrent(IncidentState.RECEIVED)
-            ? 'in-progress'
-            : 'pending',
-        icon: 'pi pi-chart-line',
-        badge: '+50% (PromQL & Exemplar)',
-        badgeSeverity: 'info'
-      },
-      {
-        id: 3,
-        titleKey: 'step3Title',
-        descKey: 'step3Desc',
-        status: isDone([
-          IncidentState.ENRICHING,
-          IncidentState.REMEDIATING,
-          IncidentState.AWAITING_PR,
-          IncidentState.NOTIFIED,
-          IncidentState.RESOLVED,
-          IncidentState.REJECTED
-        ])
-          ? 'completed'
-          : isCurrent(IncidentState.INVESTIGATING)
-            ? 'in-progress'
-            : 'pending',
-        icon: 'pi pi-clock',
-        badge: '+25% (Tempo Span)',
-        badgeSeverity: 'info'
-      },
-      {
-        id: 4,
-        titleKey: 'step4Title',
-        descKey: 'step4Desc',
-        status: isDone([
-          IncidentState.ENRICHING,
-          IncidentState.REMEDIATING,
-          IncidentState.AWAITING_PR,
-          IncidentState.NOTIFIED,
-          IncidentState.RESOLVED,
-          IncidentState.REJECTED
-        ])
-          ? 'completed'
-          : isCurrent(IncidentState.INVESTIGATING)
-            ? 'in-progress'
-            : 'pending',
-        icon: 'pi pi-shield',
-        badge: 'OTTL Masked',
-        badgeSeverity: 'success'
-      },
-      {
-        id: 5,
-        titleKey: 'step5Title',
-        descKey: 'step5Desc',
-        status: isDone([
-          IncidentState.ENRICHING,
-          IncidentState.REMEDIATING,
-          IncidentState.AWAITING_PR,
-          IncidentState.NOTIFIED,
-          IncidentState.RESOLVED,
-          IncidentState.REJECTED
-        ])
-          ? 'completed'
-          : isCurrent(IncidentState.INVESTIGATING)
-            ? 'in-progress'
-            : 'pending',
-        icon: 'pi pi-github',
-        badge: '4/4 Sinais (100%)',
-        badgeSeverity: 'success'
-      },
-      {
-        id: 6,
-        titleKey: 'step6Title',
-        descKey: 'step6Desc',
-        status: isDone([
-          IncidentState.REMEDIATING,
-          IncidentState.AWAITING_PR,
-          IncidentState.NOTIFIED,
-          IncidentState.RESOLVED,
-          IncidentState.REJECTED
-        ])
-          ? 'completed'
-          : isCurrent(IncidentState.ENRICHING)
-            ? 'in-progress'
-            : 'pending',
-        icon: 'pi pi-lock',
-        badge: rca?.piiGuardAudit.passed ? 'Fail-Closed: 0 Leaked' : 'Fail-Closed: Triggered',
-        badgeSeverity: rca?.piiGuardAudit.passed ? 'success' : 'danger'
-      },
-      {
-        id: 7,
-        titleKey: 'step7Title',
-        descKey: 'step7Desc',
-        status: isDone([
-          IncidentState.AWAITING_PR,
-          IncidentState.NOTIFIED,
-          IncidentState.RESOLVED,
-          IncidentState.REJECTED
-        ])
-          ? 'completed'
-          : isCurrent(IncidentState.REMEDIATING)
-            ? 'in-progress'
-            : 'pending',
-        icon: 'pi pi-code',
-        badge: rca?.reasoningSource === ReasoningProvider.LLM ? 'Gemini LLM' : 'Fallback',
-        badgeSeverity: 'info'
-      },
-      {
-        id: 8,
-        titleKey: 'step8Title',
-        descKey: 'step8Desc',
-        status: isDone([IncidentState.NOTIFIED, IncidentState.RESOLVED, IncidentState.REJECTED])
-          ? 'completed'
-          : isCurrent(IncidentState.AWAITING_PR)
-            ? 'in-progress'
-            : 'pending',
-        icon: 'pi pi-envelope',
-        badge: 'Resend HMAC in #fragment',
-        badgeSeverity: 'contrast'
-      }
-    ];
-
-    return steps;
   });
 
   /**
@@ -1488,7 +1305,7 @@ export class IncidentService {
         const body = (await res.clone().json()) as { code?: unknown };
         if (
           isNonEmptyString(body?.code) &&
-          body.code.startsWith('TURNSTILE_') &&
+          body.code.startsWith(DashboardApiErrorCode.TURNSTILE_PREFIX) &&
           this.claimHumanSessionObservation(sessionSeq)
         ) {
           this.clearHumanSessionExpiryTimer();

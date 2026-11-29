@@ -15,8 +15,6 @@ import {
 } from '@zeromttr/utils/http';
 import { outboundTimeoutSignal } from './outbound-timeout.js';
 
-export { escapeHtml, safeHttpUrl };
-
 export interface ResendAdapterConfig {
   timeoutMs?: number;
   apiKey: string;

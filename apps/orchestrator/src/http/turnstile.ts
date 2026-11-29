@@ -111,18 +111,6 @@ export function resolveHumanSessionRemainingSeconds(
   return Math.max(1, Math.floor(validUntil - nowSeconds));
 }
 
-/**
- * Returns whether the request carries a valid, unexpired signed human-verification session cookie.
- */
-export function hasValidHumanSession(
-  req: Request,
-  secretKey: string | undefined,
-  now: () => number = Date.now,
-  maxSessionSeconds: number = DEFAULT_HUMAN_SESSION_SECONDS
-): boolean {
-  return resolveHumanSessionRemainingSeconds(req, secretKey, now, maxSessionSeconds) !== null;
-}
-
 function issueHumanSessionCookie(
   req: Request,
   res: Response,

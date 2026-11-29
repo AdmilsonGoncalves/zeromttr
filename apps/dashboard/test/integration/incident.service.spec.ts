@@ -37,9 +37,6 @@ describe('IncidentService', () => {
     expect(service.estimatedTokensSaved()).toBe(0);
     expect(service.evidenceCoveragePercent()).toBe(0);
     expect(service.signalsRatio()).toBe('0/4');
-    const idleSteps = service.timelineSteps();
-    expect(idleSteps).toHaveLength(8);
-    expect(idleSteps.every((step) => step.status === 'pending')).toBe(true);
   });
 
   it('should calculate computed signals when incident detail is loaded', () => {
@@ -53,13 +50,6 @@ describe('IncidentService', () => {
     expect(service.reasoningSource()).toBe(ReasoningProvider.LLM);
     expect(service.isPiiPassed()).toBe(true);
     expect(service.leakedPatternsCount()).toBe(0);
-
-    const steps = service.timelineSteps();
-    expect(steps).toHaveLength(8);
-    // Since mock incident is in NOTIFIED state, all 8 steps are completed
-    for (const step of steps) {
-      expect(step.status).toBe('completed');
-    }
   });
 
   it('should toggle active mode and demo key and persist key in localStorage when available', () => {
