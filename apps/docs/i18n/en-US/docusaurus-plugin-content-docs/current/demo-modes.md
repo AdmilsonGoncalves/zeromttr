@@ -41,6 +41,20 @@ When demo mode is enabled, clicking **Demo** in the War Room header opens a slid
 - **Repeat suppression (`REPEAT_SUPPRESSION_SECONDS`) and Grafana repeat interval (`GRAFANA_ALERT_REPEAT_INTERVAL`):** production/VPS deployments default to `900s` (15 min) with `AUTO_RESTORE_ON_APPROVE=false`. Restoring the service (and waiting ~30s for the Grafana alert to clear) only clears the target failure and allows Grafana to fire again; it does **not** end the previous incident's suppression window. To run consecutive Live simulations without waiting 15 minutes, lower **Repeat suppression** in **Settings ⚙️** **and** restore the service (or enable **Auto-restore target on approval**); otherwise, wait for the remaining window to expire. Whenever suppression or a prolonged Grafana wait occurs, the War Room displays a warning toast explaining why.
   :::
 
+## Shared War Room Across Visitors
+
+:::info One war room for everyone
+
+The public demo runs **a single War Room**, like a real incident room: there is one sample service and one chaos state.
+
+- Every connected visitor follows **the same incident** in real time; a trigger fired in one tab appears in all the others.
+- A new trigger is only accepted after the **global cooldown** (`DEMO_COOLDOWN_MS`); an earlier attempt shows the remaining seconds without interrupting the run in progress.
+- **Approve**, **Reject**, and **Restore Service** apply to every visitor.
+- In the public demo, hotfix Pull Requests are opened in the demo repository [`zeromttr-demo-target`](https://github.com/AdmilsonGoncalves/zeromttr-demo-target), never in the main repository.
+
+To evaluate the flow in isolation, run ZeroMTTR locally with `docker compose up` (see [Installation & Troubleshooting](/installation-troubleshooting)).
+:::
+
 ## Demo Mode Environment Variables
 
 | Variable                                      | Purpose                                                                                                                                      | Default                                  |

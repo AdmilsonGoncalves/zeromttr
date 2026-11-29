@@ -41,6 +41,20 @@ Quando o ambiente de demonstração está ativo, o botão **Demonstração** no 
 - **Supressão de repetição (`REPEAT_SUPPRESSION_SECONDS`) e intervalo do Grafana (`GRAFANA_ALERT_REPEAT_INTERVAL`):** em ambientes de produção/VPS, o padrão é `900s` (15 min) com `AUTO_RESTORE_ON_APPROVE=false`. Restaurar o serviço (e aguardar ~30s para o alerta do Grafana voltar a `OK`) apenas limpa a falha do alvo e permite um novo disparo do Grafana; isso **não** encerra a janela de supressão do incidente anterior. Para executar simulações Live consecutivas sem aguardar 15 minutos, reduza a **Supressão de repetição** em **Configurações ⚙️** **e** restaure o serviço (ou ative **Restaurar alvo ao aprovar**); caso contrário, aguarde o restante da janela. Quando uma supressão ou espera prolongada do Grafana ocorrer, o War Room exibirá um toast de alerta explicando o motivo.
   :::
 
+## War Room compartilhado entre visitantes
+
+:::info Uma única sala de crise para todos
+
+A demonstração pública opera **um único War Room**, como uma sala de crise real: há um só serviço de exemplo e um só estado de caos.
+
+- Todos os visitantes conectados acompanham **o mesmo incidente** em tempo real; um disparo feito em uma aba aparece em todas as outras.
+- Um novo disparo só é aceito depois do **cooldown global** (`DEMO_COOLDOWN_MS`); quem tentar antes recebe um aviso com os segundos restantes, sem interromper a execução em andamento.
+- **Aprovar**, **Rejeitar** e **Restaurar Serviço** valem para todos os visitantes.
+- Na demo pública, os Pull Requests de hotfix são abertos no repositório de demonstração [`zeromttr-demo-target`](https://github.com/AdmilsonGoncalves/zeromttr-demo-target), nunca no repositório principal.
+
+Para avaliar o fluxo de forma isolada, execute o ZeroMTTR localmente com `docker compose up` (veja [Instalação e Solução de Problemas](/installation-troubleshooting)).
+:::
+
 ## Variáveis de ambiente do modo demo
 
 | Variável                                      | Função                                                                                                                                 | Padrão                                 |

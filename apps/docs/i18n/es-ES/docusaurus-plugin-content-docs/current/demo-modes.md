@@ -41,6 +41,20 @@ Cuando el modo de demostración está habilitado, el botón **Demostración** en
 - **Supresión de repetición (`REPEAT_SUPPRESSION_SECONDS`) e intervalo de Grafana (`GRAFANA_ALERT_REPEAT_INTERVAL`):** en despliegues de producción/VPS el valor por defecto es `900s` (15 min) con `AUTO_RESTORE_ON_APPROVE=false`. Restaurar el servicio (y esperar ~30s a que la alerta de Grafana vuelva a `OK`) solo limpia el fallo del objetivo y permite que Grafana vuelva a disparar; **no** finaliza la ventana de supresión del incidente anterior. Para ejecutar simulaciones Live consecutivas sin esperar 15 minutos, reduce la **Supresión de repetición** en **Configuración ⚙️** **y** restaura el servicio (o activa **Restaurar objetivo al aprobar**); de lo contrario, espera el resto de la ventana. Cuando ocurra una supresión o una espera prolongada de Grafana, el War Room mostrará un toast de advertencia explicando el motivo.
   :::
 
+## War Room compartido entre visitantes
+
+:::info Una única sala de crisis para todos
+
+La demostración pública opera **un único War Room**, como una sala de crisis real: hay un solo servicio de ejemplo y un solo estado de caos.
+
+- Todos los visitantes conectados siguen **el mismo incidente** en tiempo real; un disparo hecho en una pestaña aparece en todas las demás.
+- Un nuevo disparo solo se acepta después del **cooldown global** (`DEMO_COOLDOWN_MS`); quien lo intente antes recibe un aviso con los segundos restantes, sin interrumpir la ejecución en curso.
+- **Aprobar**, **Rechazar** y **Restaurar Servicio** se aplican a todos los visitantes.
+- En la demo pública, los Pull Requests de hotfix se abren en el repositorio de demostración [`zeromttr-demo-target`](https://github.com/AdmilsonGoncalves/zeromttr-demo-target), nunca en el repositorio principal.
+
+Para evaluar el flujo de forma aislada, ejecute ZeroMTTR localmente con `docker compose up` (vea [Instalación y Solución de Problemas](/installation-troubleshooting)).
+:::
+
 ## Variables de entorno del modo demo
 
 | Variable                                      | Función                                                                                                                                        | Valor por defecto                          |
