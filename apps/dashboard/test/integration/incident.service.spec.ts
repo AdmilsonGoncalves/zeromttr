@@ -147,6 +147,80 @@ describe('IncidentService', () => {
     expect(service.currentIncident()?.state).toBe(IncidentState.RESOLVED);
   });
 
+  it('should send a single simulate-decision request when it is triggered twice in a row', async () => {
+    const service = new IncidentService();
+    await service.fetchIncidents(baseUrl);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    const first = service.simulateDecision(DecisionAction.APPROVE, baseUrl);
+    expect(service.isSimulatingDecision()).toBe(true);
+    const second = service.simulateDecision(DecisionAction.APPROVE, baseUrl);
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+
+    const simulateCalls = fetchSpy.mock.calls.filter(([url]) =>
+      String(url).endsWith('/api/demo/simulate-decision')
+    );
+    expect(simulateCalls).toHaveLength(1);
+    expect(firstResult.ok).toBe(true);
+    expect(secondResult).toBe(firstResult);
+    expect(service.isSimulatingDecision()).toBe(false);
+    fetchSpy.mockRestore();
+  });
+
+  it('should ignore a stale target status response that arrives after a newer one', async () => {
+    const service = new IncidentService();
+    const statusResponse = (status: TargetHealthStatus) =>
+      new Response(JSON.stringify({ service: 'api-pagamentos-core', status }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    let releaseStale: (res: Response) => void = () => undefined;
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            releaseStale = resolve;
+          })
+      )
+      .mockResolvedValueOnce(statusResponse(TargetHealthStatus.DEGRADED));
+
+    const stale = service.fetchTargetStatus(baseUrl);
+    await service.fetchTargetStatus(baseUrl);
+    releaseStale(statusResponse(TargetHealthStatus.HEALTHY));
+    await stale;
+
+    expect(service.targetStatus()?.status).toBe(TargetHealthStatus.DEGRADED);
+    fetchSpy.mockRestore();
+  });
+
+  it('should skip a polling tick while the previous target status poll is still pending', async () => {
+    vi.useFakeTimers();
+    const service = new IncidentService();
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation((input) =>
+        String(input).endsWith('/api/target/status')
+          ? new Promise<Response>(() => undefined)
+          : Promise.resolve(new Response('{}', { status: 200 }))
+      );
+
+    try {
+      service.startTargetStatusPolling(baseUrl, 1000);
+      await vi.advanceTimersByTimeAsync(3500);
+
+      const statusCalls = fetchSpy.mock.calls.filter(([url]) =>
+        String(url).endsWith('/api/target/status')
+      );
+      expect(statusCalls).toHaveLength(1);
+      expect(statusCalls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    } finally {
+      service.stopTargetStatusPolling();
+      fetchSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('should submit HMAC decision and update decisionStatus', async () => {
     const service = new IncidentService();
     const validExp = Math.floor(Date.now() / 1000) + 3600;

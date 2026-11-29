@@ -135,4 +135,68 @@ describe('NotifyOnCall Use Case', () => {
       })
     );
   });
+
+  it('should redact secrets from a failed Resend delivery before persisting or broadcasting it', async () => {
+    const incident = new Incident({
+      id: 'inc-test-redact',
+      service: 'api-pagamentos-core',
+      severity: AlertSeverity.CRITICAL,
+      fingerprint: 'PaymentServicePoolExhaustion:api-pagamentos-core',
+      state: IncidentState.AWAITING_PR
+    });
+    const repo = createMockIncidentRepository([incident]);
+    const tools = createMockToolsPort({
+      sendPostMortemResend: vi.fn(async () => {
+        throw new Error('Resend 422 for oncall.engineer@example.com with Bearer re_live_secret');
+      })
+    });
+    const broadcaster = createMockBroadcaster();
+    const useCase = new NotifyOnCall(
+      repo,
+      tools,
+      createMockClock(),
+      broadcaster,
+      'test-secret-key-123',
+      'https://dash'
+    );
+
+    await useCase.execute(incident.id);
+
+    const exposed = JSON.stringify({
+      notification: incident.notification,
+      transitions: incident.transitions,
+      broadcasts: vi.mocked(broadcaster.broadcast).mock.calls
+    });
+    expect(exposed).not.toContain('oncall.engineer@example.com');
+    expect(exposed).not.toContain('re_live_secret');
+    expect(exposed).toContain('[REDACTED_EMAIL]');
+  });
+
+  it('should not claim full evidence coverage in the post-mortem when no RCA was recorded', async () => {
+    const incident = new Incident({
+      id: 'inc-test-no-rca',
+      service: 'api-pagamentos-core',
+      severity: AlertSeverity.CRITICAL,
+      fingerprint: 'PaymentServicePoolExhaustion:api-pagamentos-core',
+      state: IncidentState.AWAITING_PR
+    });
+    const sendPostMortemResend = vi.fn(async () => ({
+      emailId: 'email-no-rca',
+      sentAt: '2026-11-29T12:00:00.000Z'
+    }));
+    const useCase = new NotifyOnCall(
+      createMockIncidentRepository([incident]),
+      createMockToolsPort({ sendPostMortemResend }),
+      createMockClock(),
+      createMockBroadcaster(),
+      'test-secret-key-123',
+      'https://dash'
+    );
+
+    await useCase.execute(incident.id);
+
+    expect(sendPostMortemResend).toHaveBeenCalledWith(
+      expect.objectContaining({ evidence_coverage: 'Not available' })
+    );
+  });
 });

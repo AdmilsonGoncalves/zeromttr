@@ -164,6 +164,49 @@ describe('createApp composition and rate-limit wiring', () => {
     }
   });
 
+  it.each([
+    ['GRAFANA_WEBHOOK_TOKEN', 'DASHBOARD_API_TOKEN', 'shared-token', 'shared-token', 'mcp-token'],
+    ['GRAFANA_WEBHOOK_TOKEN', 'MCP_AUTH_TOKEN', 'shared-token', 'dashboard-token', 'shared-token'],
+    ['DASHBOARD_API_TOKEN', 'MCP_AUTH_TOKEN', 'grafana-token', 'shared-token', 'shared-token']
+  ])(
+    'should refuse to boot when %s and %s share the same value',
+    (_first, _second, grafanaToken, dashboardToken, mcpToken) => {
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zeromttr-bootstrap-tokens-'));
+      const dbPath = path.join(tempDir, 'should-not-exist.sqlite');
+      const keys = [
+        'NODE_ENV',
+        'SETTINGS_DB_PATH',
+        'DECISION_HMAC_SECRET',
+        'GRAFANA_WEBHOOK_TOKEN',
+        'DASHBOARD_API_TOKEN',
+        'MCP_AUTH_TOKEN'
+      ] as const;
+      const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+      process.env.NODE_ENV = 'production';
+      process.env.SETTINGS_DB_PATH = dbPath;
+      process.env.DECISION_HMAC_SECRET = 'boot-hmac-secret';
+      process.env.GRAFANA_WEBHOOK_TOKEN = grafanaToken;
+      process.env.DASHBOARD_API_TOKEN = dashboardToken;
+      process.env.MCP_AUTH_TOKEN = mcpToken;
+
+      try {
+        expect(() => bootstrap(0)).toThrow(
+          /FATAL: GRAFANA_WEBHOOK_TOKEN, DASHBOARD_API_TOKEN and MCP_AUTH_TOKEN must be distinct/
+        );
+        expect(fs.existsSync(dbPath)).toBe(false);
+      } finally {
+        for (const key of keys) {
+          if (previous[key] === undefined) {
+            delete process.env[key];
+          } else {
+            process.env[key] = previous[key];
+          }
+        }
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    }
+  );
+
   it('should_end_open_SSE_streams_when_server_close_is_called_without_deadlocking', async () => {
     process.env.DASHBOARD_API_TOKEN = 'test-sse-shutdown-token';
     const server = bootstrap(0);

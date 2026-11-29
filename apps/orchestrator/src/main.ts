@@ -1,8 +1,9 @@
 import http from 'node:http';
 import path from 'node:path';
 import { SettingsPersistenceEngine } from '@zeromttr/contracts';
-import { isEmpty, isNonEmptyString, parseNumber } from '@zeromttr/utils';
+import { isEmpty, isNonEmptyString, parseNumber, toErrorMessage } from '@zeromttr/utils';
 import { ConsoleJsonLogger } from './adapters/logger.console.js';
+import { ReconcileInterruptedIncidents } from './application/reconcile-interrupted-incidents.js';
 import { FileIncidentRepository } from './adapters/repo.file.js';
 import { SqliteSettingsRepository } from './adapters/settings.sqlite.js';
 import { createTargetStatusPort } from './adapters/target-status.prometheus.js';
@@ -41,6 +42,18 @@ interface BootCredentials {
   dashboardApiToken?: string;
 }
 
+/**
+ * Fails fast when two of the segregated tokens share a value, since equal tokens silently defeat segregation.
+ */
+function assertSegregatedTokens(tokens: ReadonlyArray<string | undefined>): void {
+  const configured = tokens.map((token) => token?.trim() ?? '').filter((token) => token !== '');
+  if (new Set(configured).size !== configured.length) {
+    throw new Error(
+      'FATAL: GRAFANA_WEBHOOK_TOKEN, DASHBOARD_API_TOKEN and MCP_AUTH_TOKEN must be distinct.'
+    );
+  }
+}
+
 function validateAndResolveBootCredentials(isTest: boolean): BootCredentials {
   if (!isTest) {
     if (isEmpty(process.env.DECISION_HMAC_SECRET)) {
@@ -52,6 +65,11 @@ function validateAndResolveBootCredentials(isTest: boolean): BootCredentials {
     if (isEmpty(process.env.DASHBOARD_API_TOKEN)) {
       throw new Error('FATAL: DASHBOARD_API_TOKEN must be configured.');
     }
+    assertSegregatedTokens([
+      process.env.GRAFANA_WEBHOOK_TOKEN,
+      process.env.DASHBOARD_API_TOKEN,
+      process.env.MCP_AUTH_TOKEN
+    ]);
   }
 
   return {
@@ -87,6 +105,12 @@ function createCoreAdapters(
   logger: ConsoleJsonLogger
 ) {
   const repository = new FileIncidentRepository(process.env.INCIDENT_STORE_PATH, logger);
+  void new ReconcileInterruptedIncidents(repository, logger).execute().catch((err: unknown) => {
+    logger.error({
+      event: OrchestratorLogEvent.INCIDENTS_RECONCILED_ON_BOOT,
+      message: toErrorMessage(err, 'Failed to reconcile interrupted incidents')
+    });
+  });
   const toolsPort = new McpClientAdapter();
   const targetStatusProvider = (process.env.TARGET_STATUS_PROVIDER || 'manifest')
     .trim()
@@ -164,6 +188,7 @@ function createDemoWiring(params: {
 
   const demoRouter = createDemoRouterFactory({
     repository: params.repository,
+    broadcaster: params.broadcaster,
     targetStatusPort: params.targetStatusPort,
     demoControlPort,
     simulateDemoDecision,

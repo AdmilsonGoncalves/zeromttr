@@ -116,6 +116,8 @@ const MAX_TELEMETRY_HISTORY_POINTS = 45;
 const GRAFANA_ALERT_WAIT_WARNING_SECONDS = 45;
 const HUMAN_SESSION_EXPIRES_IN_HEADER = 'X-Human-Session-Expires-In';
 const HUMAN_SESSION_EXPIRY_MARGIN_SECONDS = 5;
+// A hung status request must not freeze polling, which skips ticks while a poll is pending
+const TARGET_STATUS_TIMEOUT_MS = 5_000;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 /**
@@ -191,6 +193,10 @@ export class IncidentService {
   );
   readonly isSimulating = signal<boolean>(false);
   readonly isResetting = signal<boolean>(false);
+  readonly isSimulatingDecision = signal<boolean>(false);
+  private targetStatusRequestSeq = 0;
+  private targetStatusPollPending = false;
+  private simulateDecisionInFlight: Promise<DemoActionResult> | null = null;
   readonly isTogglingTraffic = signal<boolean>(false);
   readonly awaitingIncidentStart = signal<boolean>(false);
   readonly liveWaitSeconds = signal<number>(0);
@@ -1181,10 +1187,20 @@ export class IncidentService {
    * Polls the current health and version status of the target service.
    */
   async fetchTargetStatus(baseUrl = ''): Promise<void> {
+    // Only the most recent request may update state, so slow overlapping responses cannot roll it back
+    const requestSeq = ++this.targetStatusRequestSeq;
     try {
-      const res = await fetch(`${baseUrl}/api/target/status`);
+      const res = await fetch(`${baseUrl}/api/target/status`, {
+        signal: AbortSignal.timeout(TARGET_STATUS_TIMEOUT_MS)
+      });
+      if (requestSeq !== this.targetStatusRequestSeq) {
+        return;
+      }
       if (res.ok) {
         const status = (await res.json()) as TargetStatusResponse;
+        if (requestSeq !== this.targetStatusRequestSeq) {
+          return;
+        }
         this.targetStatus.set(status);
         this.appendTelemetrySample(status);
         this.syncLiveModeWithActiveTraffic();
@@ -1556,7 +1572,12 @@ export class IncidentService {
   startTargetStatusPolling(baseUrl = '', intervalMs = 2000): void {
     this.stopTargetStatusPolling();
     this.targetStatusPollTimer = setInterval(() => {
-      void this.fetchTargetStatus(baseUrl);
+      if (!this.targetStatusPollPending) {
+        this.targetStatusPollPending = true;
+        void this.fetchTargetStatus(baseUrl).finally(() => {
+          this.targetStatusPollPending = false;
+        });
+      }
       if (!this.demoConfigLoaded) {
         void this.fetchDemoConfig(baseUrl, 1, 0);
       }
@@ -1774,7 +1795,24 @@ export class IncidentService {
   /**
    * Simulates an on-call decision on the current incident in demo mode.
    */
-  async simulateDecision(action: IncidentDecisionAction, baseUrl = ''): Promise<DemoActionResult> {
+  simulateDecision(action: IncidentDecisionAction, baseUrl = ''): Promise<DemoActionResult> {
+    // A repeated trigger (e.g. double click) reuses the pending request instead of sending a second POST
+    if (this.simulateDecisionInFlight) {
+      return this.simulateDecisionInFlight;
+    }
+    this.isSimulatingDecision.set(true);
+    const request = this.sendSimulatedDecision(action, baseUrl).finally(() => {
+      this.simulateDecisionInFlight = null;
+      this.isSimulatingDecision.set(false);
+    });
+    this.simulateDecisionInFlight = request;
+    return request;
+  }
+
+  private async sendSimulatedDecision(
+    action: IncidentDecisionAction,
+    baseUrl: string
+  ): Promise<DemoActionResult> {
     const incident = this.currentIncident();
     if (!incident) {
       return { ok: false, error: 'No active incident selected' };

@@ -6,7 +6,12 @@ import {
   IncidentAlreadyResolvedError,
   IncidentNotFoundError
 } from '../application/decision-helpers.js';
-import { DecisionAction, IncidentExecutionMode } from '../domain/incident-enums.js';
+import {
+  DecisionAction,
+  IncidentEventType,
+  IncidentExecutionMode
+} from '../domain/incident-enums.js';
+import type { EventBroadcasterPort } from '../ports/event-broadcaster.port.js';
 import type { Incident, IncidentMode } from '../domain/incident.js';
 import { IncidentState } from '../domain/incident-state.js';
 import { DemoErrorCode, HttpResponseStatus } from '../http/http-constants.js';
@@ -46,6 +51,7 @@ export interface DemoHandlerDependencies {
   simulateDemoDecision: SimulateDemoDecision;
   replayRunner?: ReplayRunner;
   repository?: IncidentRepository;
+  broadcaster?: EventBroadcasterPort;
   cooldownMs: number;
 }
 
@@ -83,7 +89,8 @@ async function loadOpenIncidents(repository?: IncidentRepository): Promise<Incid
 
 async function markIncidentsFailedOnReset(
   repository: IncidentRepository | undefined,
-  openIncidents: Incident[]
+  openIncidents: Incident[],
+  broadcaster?: EventBroadcasterPort
 ): Promise<string[]> {
   if (!repository) {
     return [];
@@ -91,8 +98,15 @@ async function markIncidentsFailedOnReset(
   const failedIncidentIds: string[] = [];
   for (const inc of openIncidents) {
     try {
-      inc.transition(IncidentState.FAILED, 'Demo reset by operator');
+      const transition = inc.transition(IncidentState.FAILED, 'Demo reset by operator');
       await repository.save(inc);
+      broadcaster?.broadcast(IncidentEventType.TRANSITION, {
+        incidentId: inc.id,
+        from: transition.from,
+        to: transition.to,
+        at: transition.at,
+        reason: transition.reason
+      });
     } catch {
       failedIncidentIds.push(inc.id);
     }
@@ -248,7 +262,7 @@ export function createDemoChaosHandler(
 export function createDemoResetHandler(
   deps: Pick<
     DemoHandlerDependencies,
-    'guards' | 'lifecycle' | 'demoControlPort' | 'replayRunner' | 'repository'
+    'guards' | 'lifecycle' | 'demoControlPort' | 'replayRunner' | 'repository' | 'broadcaster'
   >
 ): RequestHandler {
   return asAsyncHandler(async (req: Request, res: Response): Promise<void> => {
@@ -278,7 +292,11 @@ export function createDemoResetHandler(
       }
 
       try {
-        const failedIncidentIds = await markIncidentsFailedOnReset(deps.repository, openIncidents);
+        const failedIncidentIds = await markIncidentsFailedOnReset(
+          deps.repository,
+          openIncidents,
+          deps.broadcaster
+        );
 
         deps.replayRunner?.stop();
         const shouldResetTarget = await deps.lifecycle.canResetTarget();

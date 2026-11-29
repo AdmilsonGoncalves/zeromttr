@@ -68,7 +68,8 @@
         [label]="i18n.t('simulateDecisionBtn')"
         severity="warn"
         size="small"
-        [disabled]="simulationLockedByTurnstileSignal()"
+        [disabled]="simulationLockedByTurnstileSignal() || isSimulatingDecisionSignal()"
+        [loading]="isSimulatingDecisionSignal()"
         [pTooltip]="
           simulationLockedByTurnstileSignal()
             ? i18n.t('tooltipTurnstilePending')

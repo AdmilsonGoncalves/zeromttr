@@ -41,6 +41,7 @@ export class RemediationPanelComponent {
   readonly incidentSignal = signal<IncidentDetail | null>(null);
   readonly displayedFsmStateSignal = signal<IncidentState | undefined>(undefined);
   readonly simulationLockedByTurnstileSignal = signal<boolean>(false);
+  readonly isSimulatingDecisionSignal = signal<boolean>(false);
 
   @Input()
   set demoModeEnabled(value: boolean) {
@@ -60,6 +61,11 @@ export class RemediationPanelComponent {
   @Input()
   set simulationLockedByTurnstile(value: boolean) {
     this.simulationLockedByTurnstileSignal.set(value);
+  }
+
+  @Input()
+  set isSimulatingDecision(value: boolean) {
+    this.isSimulatingDecisionSignal.set(value);
   }
 
   @Output() readonly simulateDecision = new EventEmitter<void>();

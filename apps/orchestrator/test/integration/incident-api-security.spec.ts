@@ -1,9 +1,10 @@
 import http from 'node:http';
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
-import type { Express } from 'express';
+import express, { type Express } from 'express';
 import { HTTP_STATUS } from '@zeromttr/utils/http';
 import { createApp } from '../../src/http/app.js';
+import { createLiveDemoKeyMiddleware } from '../../src/http/auth.js';
 import { SseEventBroadcaster } from '../../src/http/events.sse.js';
 import {
   createDemoRouterFactory,
@@ -1441,5 +1442,92 @@ describe('Incident API Security & HMAC Decision Isolation (Acceptance Criterion 
     expect(recovered).toBe(true);
     expect(lifecycle.hasPendingTargetReset(incident.id)).toBe(false);
     expect(resetMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Live demo key guard without a configured key', () => {
+  function createGuardedApp(): Express {
+    const guarded = express();
+    guarded.post('/live', createLiveDemoKeyMiddleware(''), (_req, res) => {
+      res.sendStatus(HTTP_STATUS.NO_CONTENT);
+    });
+    return guarded;
+  }
+
+  it.each([
+    ['unset', undefined, HTTP_STATUS.FORBIDDEN],
+    ['production', 'production', HTTP_STATUS.FORBIDDEN],
+    ['development', 'development', HTTP_STATUS.NO_CONTENT],
+    ['test', 'test', HTTP_STATUS.NO_CONTENT]
+  ])(
+    'should answer live execution with the expected status when NODE_ENV is %s',
+    async (_label, nodeEnv, expectedStatus) => {
+      const prevEnv = process.env.NODE_ENV;
+      if (nodeEnv === undefined) {
+        delete process.env.NODE_ENV;
+      } else {
+        process.env.NODE_ENV = nodeEnv;
+      }
+
+      try {
+        const res = await request(createGuardedApp()).post('/live');
+        expect(res.status).toBe(expectedStatus);
+      } finally {
+        process.env.NODE_ENV = prevEnv;
+      }
+    }
+  );
+});
+
+describe('Demo reset broadcasting', () => {
+  it('should broadcast a FAILED transition for every open incident closed by the reset', async () => {
+    const dashboardToken = 'reset-broadcast-dashboard-token';
+    const openIncident = new Incident({
+      id: 'inc-reset-broadcast-001',
+      service: 'api-pagamentos-core',
+      severity: AlertSeverity.CRITICAL,
+      fingerprint: 'alert:reset-broadcast',
+      state: IncidentState.REMEDIATING,
+      mode: IncidentExecutionMode.REPLAY
+    });
+    const repository: IncidentRepository = {
+      findById: vi.fn(async () => openIncident),
+      findOpenByFingerprint: vi.fn(async () => null),
+      findAll: vi.fn(async () => [openIncident]),
+      save: vi.fn(async () => {})
+    };
+    const broadcaster = { broadcast: vi.fn() };
+    const app = createApp({
+      repository,
+      targetStatusPort: { getStatus: vi.fn() },
+      handleAlert: createStubHandleAlert(),
+      orchestratorWorkflow: createStubWorkflow(),
+      recordDecision: { execute: vi.fn() } as unknown as RecordDecision,
+      broadcaster: new SseEventBroadcaster(60_000),
+      grafanaWebhookToken: 'reset-broadcast-grafana-token',
+      dashboardApiToken: dashboardToken,
+      demoRouter: createDemoRouterFactory({
+        repository,
+        broadcaster,
+        demoControlPort: { triggerChaos: vi.fn(), toggleHealthyTraffic: vi.fn(), reset: vi.fn() },
+        simulateDemoDecision: { execute: vi.fn() } as unknown as SimulateDemoDecision,
+        liveDemoKey: 'reset-broadcast-live-key'
+      })
+    });
+
+    const res = await request(app)
+      .post('/api/demo/reset')
+      .set('Authorization', `Bearer ${dashboardToken}`);
+
+    expect(res.status).toBe(HTTP_STATUS.ACCEPTED);
+    expect(openIncident.state).toBe(IncidentState.FAILED);
+    expect(broadcaster.broadcast).toHaveBeenCalledWith(
+      IncidentEventType.TRANSITION,
+      expect.objectContaining({
+        incidentId: openIncident.id,
+        from: IncidentState.REMEDIATING,
+        to: IncidentState.FAILED
+      })
+    );
   });
 });

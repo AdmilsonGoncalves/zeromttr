@@ -72,6 +72,7 @@
       [incident]="incidentService.currentIncident()"
       [displayedFsmState]="incidentService.displayedFsmState()"
       [simulationLockedByTurnstile]="incidentService.isSimulationLockedByTurnstile()"
+      [isSimulatingDecision]="incidentService.isSimulatingDecision()"
       (simulateDecision)="onSimulateDecision()"
     />
   </div>

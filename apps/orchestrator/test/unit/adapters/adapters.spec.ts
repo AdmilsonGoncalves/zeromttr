@@ -185,6 +185,26 @@ describe('Adapters Unit Tests', () => {
       const fromFile = await reloadedRepo.findById('inc-repo-001');
       expect(fromFile?.id).toBe('inc-repo-001');
     });
+
+    it('should keep the decision expiry of a notified incident after reload', async () => {
+      const repo = new FileIncidentRepository(tempFile);
+      const incident = new Incident({
+        id: 'inc-repo-expiry',
+        service: 'api-pagamentos-core',
+        severity: 'critical',
+        fingerprint: 'alert:expiry',
+        state: IncidentState.NOTIFIED,
+        notification: {
+          emailId: 'email-1',
+          decisionExpiresAt: '2026-11-30T12:00:00.000Z'
+        }
+      });
+
+      await repo.save(incident);
+
+      const reloaded = await new FileIncidentRepository(tempFile).findById('inc-repo-expiry');
+      expect(reloaded?.notification?.decisionExpiresAt).toBe('2026-11-30T12:00:00.000Z');
+    });
   });
 
   describe('McpClientAdapter', () => {

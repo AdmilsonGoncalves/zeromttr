@@ -64,7 +64,8 @@ const PersistedIncidentSchema = z
       .object({
         emailId: z.string(),
         htmlPreview: z.string().optional(),
-        status: z.nativeEnum(NotificationStatus).optional()
+        status: z.nativeEnum(NotificationStatus).optional(),
+        decisionExpiresAt: z.string().optional()
       })
       .optional(),
     decision: z.enum([DecisionAction.APPROVE, DecisionAction.REJECT]).optional(),

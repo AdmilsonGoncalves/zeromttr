@@ -14,8 +14,10 @@ import type {
 } from '../ports/repo-inspector.port.js';
 import { truncateDiff, sanitizeAuthorLogin, sanitizeCommitMessage } from '../domain/truncate.js';
 import { calculateFinOps } from '../domain/finops.js';
+import { outboundTimeoutSignal } from './outbound-timeout.js';
 
 export interface GithubInspectorConfig {
+  timeoutMs?: number;
   repo: string;
   githubToken?: string;
   apiBaseUrl?: string;
@@ -54,7 +56,10 @@ export class GithubInspectorHttpAdapter implements RepoInspectorPort {
       this.baseUrl,
       `/repos/${this.config.repo}/compare/${encodeURIComponent(req.base_ref)}...${encodeURIComponent(req.head_ref)}`
     );
-    const compareRes = await fetch(compareUrl, { headers: this.getHeaders() });
+    const compareRes = await fetch(compareUrl, {
+      signal: outboundTimeoutSignal(this.config.timeoutMs),
+      headers: this.getHeaders()
+    });
 
     if (!isHttpSuccess(compareRes.status)) {
       throw new Error(`GitHub compare failed: ${compareRes.status} ${compareRes.statusText}`);
@@ -135,7 +140,10 @@ export class GithubInspectorHttpAdapter implements RepoInspectorPort {
           ref: req.head_ref
         }
       );
-      const contentsRes = await fetch(contentsUrl, { headers: this.getHeaders() });
+      const contentsRes = await fetch(contentsUrl, {
+        signal: outboundTimeoutSignal(this.config.timeoutMs),
+        headers: this.getHeaders()
+      });
       if (isHttpSuccess(contentsRes.status)) {
         const contentsText = await contentsRes.text();
         rawBytesFetched += Buffer.byteLength(contentsText, 'utf-8');

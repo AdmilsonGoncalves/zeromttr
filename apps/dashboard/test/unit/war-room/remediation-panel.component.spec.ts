@@ -128,6 +128,18 @@ describe('RemediationPanelComponent', () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
+  it('should disable the simulate decision button and show loading while a decision is in flight', () => {
+    expect(component.isSimulatingDecisionSignal()).toBe(false);
+    component.isSimulatingDecision = true;
+    expect(component.isSimulatingDecisionSignal()).toBe(true);
+
+    const html = readFileSync(REMEDIATION_TEMPLATE_PATH, 'utf8');
+    expect(html).toContain(
+      '[disabled]="simulationLockedByTurnstileSignal() || isSimulatingDecisionSignal()"'
+    );
+    expect(html).toContain('[loading]="isSimulatingDecisionSignal()"');
+  });
+
   it('should_update_pr_badge_across_idle_open_resolved_rejected_and_failed_states', () => {
     expect(component.prBadge()).toEqual({ labelKey: 'githubPrIdleStatus', severity: 'secondary' });
 

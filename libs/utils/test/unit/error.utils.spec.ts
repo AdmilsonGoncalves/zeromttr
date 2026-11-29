@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toErrorMessage } from '../../src/error.utils.js';
+import { redactSecrets, toErrorMessage, toSafeErrorMessage } from '../../src/error.utils.js';
 
 describe('error.utils', () => {
   describe('toErrorMessage', () => {
@@ -18,6 +18,48 @@ describe('error.utils', () => {
       expect(toErrorMessage({}, 'Custom fallback')).toBe('Custom fallback');
       expect(toErrorMessage(new Error(''), 'Fallback on empty')).toBe('Fallback on empty');
       expect(toErrorMessage(new Error('   '), 'Fallback on blank')).toBe('Fallback on blank');
+    });
+  });
+
+  describe('redactSecrets', () => {
+    it.each([
+      ['a bearer token', 'GitHub 401: Bearer ghp_abcdef123456', 'GitHub 401: Bearer [REDACTED]'],
+      [
+        'credentials in a URL',
+        'fetch https://user:hunter2@api.example.com failed',
+        'fetch https://[REDACTED]@api.example.com failed'
+      ],
+      ['a token query parameter', 'GET /x?token=abc123&page=2', 'GET /x?token=[REDACTED]&page=2'],
+      ['a quoted api key', '{"api_key": "sk-live-123"}', '{"api_key": "[REDACTED]"}'],
+      ['an OpenAI style key', 'invalid key sk-proj_ABCDEFGH1234', 'invalid key [REDACTED_KEY]'],
+      ['a Google API key', 'key AIzaSyA1234567890abcdefgh rejected', 'key [REDACTED_KEY] rejected'],
+      [
+        'an email address',
+        'Resend 422: to oncall.engineer@example.com invalid',
+        'Resend 422: to [REDACTED_EMAIL] invalid'
+      ]
+    ])('should redact %s', (_label, input, expected) => {
+      expect(redactSecrets(input)).toBe(expected);
+    });
+
+    it('should collapse whitespace and keep harmless text intact', () => {
+      expect(redactSecrets('  MCP tool   timed out\n after 10s  ')).toBe(
+        'MCP tool timed out after 10s'
+      );
+    });
+  });
+
+  describe('toSafeErrorMessage', () => {
+    it('should redact and truncate the error message', () => {
+      const err = new Error(`Bearer secret-token ${'x'.repeat(500)}`);
+      const safe = toSafeErrorMessage(err, 'Pipeline failed', 60);
+
+      expect(safe.startsWith('Bearer [REDACTED]')).toBe(true);
+      expect(safe.length).toBeLessThanOrEqual(60);
+    });
+
+    it('should return the fallback when the error carries no message', () => {
+      expect(toSafeErrorMessage(undefined, 'Pipeline failed')).toBe('Pipeline failed');
     });
   });
 });

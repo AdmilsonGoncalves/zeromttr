@@ -186,6 +186,7 @@ services:
     ports:
       - '127.0.0.1:8080:8080'
     environment:
+      - NODE_ENV=${NODE_ENV:-development}
       - PORT=8080
       - GRAFANA_WEBHOOK_TOKEN=${GRAFANA_WEBHOOK_TOKEN:-change-me-grafana-webhook-token}
       - DASHBOARD_API_TOKEN=${DASHBOARD_API_TOKEN:-change-me-dashboard-api-token}

@@ -183,6 +183,90 @@ describe('OrchestratorWorkflow Use Case', () => {
     );
   });
 
+  it('should redact secrets from the failure reason before persisting or broadcasting it', async () => {
+    const incident = new Incident({
+      id: 'inc-workflow-redact',
+      service: 'api-pagamentos-core',
+      severity: 'critical',
+      fingerprint: 'PaymentServicePoolExhaustion:api-pagamentos-core',
+      state: IncidentState.RECEIVED
+    });
+    const repo = createMockIncidentRepository([incident]);
+    const tools = createMockToolsPort();
+    const broadcaster = createMockBroadcaster();
+    const llm = createMockReasoningPort();
+    const investigateIncident = new InvestigateIncident(
+      repo,
+      tools,
+      createMockTargetStatusPort(),
+      broadcaster
+    );
+    vi.spyOn(investigateIncident, 'execute').mockRejectedValue(
+      new Error(
+        'MCP 401 {"error":"bad token"} Authorization: Bearer mcp-live-secret for sre@example.com'
+      )
+    );
+    const workflow = new OrchestratorWorkflow(
+      repo,
+      investigateIncident,
+      new EnrichWithDeployDiff(repo, tools, broadcaster),
+      new DispatchRemediation(repo, tools, llm, llm, broadcaster),
+      new NotifyOnCall(repo, tools, createMockClock(), broadcaster, 'secret', 'https://dash'),
+      broadcaster
+    );
+
+    await workflow.runFullPipeline(incident.id);
+
+    const exposed = JSON.stringify({
+      transitions: incident.transitions,
+      broadcasts: vi.mocked(broadcaster.broadcast).mock.calls
+    });
+    expect(incident.state).toBe(IncidentState.FAILED);
+    expect(exposed).not.toContain('mcp-live-secret');
+    expect(exposed).not.toContain('sre@example.com');
+  });
+
+  it('should leave p95 latency undefined when Prometheus returns no series instead of inventing one', async () => {
+    const incident = new Incident({
+      id: 'inc-workflow-no-p95',
+      service: 'api-pagamentos-core',
+      severity: 'critical',
+      fingerprint: 'PaymentServicePoolExhaustion:api-pagamentos-core',
+      state: IncidentState.RECEIVED
+    });
+    const repo = createMockIncidentRepository([incident]);
+    const tools = createMockToolsPort();
+    const broadcaster = createMockBroadcaster();
+    const llm = createMockReasoningPort();
+    const dispatchRemediation = new DispatchRemediation(repo, tools, llm, llm, broadcaster);
+    const dispatchSpy = vi
+      .spyOn(dispatchRemediation, 'execute')
+      .mockResolvedValue(undefined as never);
+    const notifyOnCall = new NotifyOnCall(
+      repo,
+      tools,
+      createMockClock(),
+      broadcaster,
+      'secret',
+      'https://dash'
+    );
+    vi.spyOn(notifyOnCall, 'execute').mockResolvedValue(undefined as never);
+    const workflow = new OrchestratorWorkflow(
+      repo,
+      new InvestigateIncident(repo, tools, createMockTargetStatusPort(), broadcaster),
+      new EnrichWithDeployDiff(repo, tools, broadcaster),
+      dispatchRemediation,
+      notifyOnCall,
+      broadcaster
+    );
+
+    await workflow.runFullPipeline(incident.id);
+
+    expect(dispatchSpy).toHaveBeenCalled();
+    const evidence = dispatchSpy.mock.calls[0]?.[1];
+    expect(evidence?.promqlSummary.p95LatencyMs).toBeUndefined();
+  });
+
   it('should safely do nothing if incident is not found in repository', async () => {
     const repo = createMockIncidentRepository();
     const tools = createMockToolsPort();
