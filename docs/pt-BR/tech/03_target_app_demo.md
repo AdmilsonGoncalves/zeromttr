@@ -64,6 +64,8 @@ apps/target-app-demo/src/
 - O campo `rawEdgeLogPreCollector` retornado em `GET /ops/status` (e no legado `GET /chaos/status`) é uma amostra reportada pela própria aplicação do log exato emitido antes da transmissão OTLP para o Collector (claramente rotulada na UI como *"App-Reported Pre-Collector Log"*), permitindo comparar visualmente a string emitida na aplicação com o log persistido no Loki após o processor **`transform/pii_logs` (OTTL `replace_pattern`)**.
 
 ## 5. Estratégia de Tags Reais (`v2.14.7` e `v2.14.8`), Ordem de Criação e Proteção de Branch/Tags (ADR-001)
+
+> **Atualização (29/11/2026):** as tags `v2.14.7`/`v2.14.8` e a branch `release/target-v2.14.8` foram movidas para o repositório público de demonstração **[`AdmilsonGoncalves/zeromttr-demo-target`](https://github.com/AdmilsonGoncalves/zeromttr-demo-target)**, configurado via `TARGET_GITHUB_REPO`. Os PRs de hotfix gerados pela demo ao vivo passam a ser abertos lá, mantendo o repositório principal livre de branches e commits automáticos. A estratégia abaixo continua válida, aplicada a esse repositório.
 Para manter tudo dentro do único repositório **`https://github.com/AdmilsonGoncalves/zeromttr`** sem quebrar o CI da branch `master` e garantindo que o workflow `.github/workflows/hotfix-verify.yml` sempre dispare:
 
 1. **Ordem Obrigatória de Criação (Ao Final da Fase 3):**
@@ -87,6 +89,6 @@ Para manter tudo dentro do único repositório **`https://github.com/AdmilsonGon
 ## 7. Critérios de Aceite
 - [ ] Em condição normal (`v2.14.7`): p95 < 200 ms, sem erros, e branch `master` 100% verde no CI.
 - [ ] Com `chaos.sh` (`v2.14.8`): alerta do Grafana dispara em ≤ 90 s.
-- [ ] As tags `v2.14.7` e `v2.14.8` existem no repositório `AdmilsonGoncalves/zeromttr`, e `GET /repos/AdmilsonGoncalves/zeromttr/compare/v2.14.7...v2.14.8` retorna o diff real da regressão em `apps/target-app-demo/src/repositories/payment.repository.ts`.
+- [ ] As tags `v2.14.7` e `v2.14.8` existem no repositório `AdmilsonGoncalves/zeromttr-demo-target`, e `GET /repos/AdmilsonGoncalves/zeromttr-demo-target/compare/v2.14.7...v2.14.8` retorna o diff real da regressão em `apps/target-app-demo/src/repositories/payment.repository.ts`.
 - [ ] Logs consultados no Loki pelo `trace_id` mostram CPF, CNPJ, chave PIX e Bearer mascarados pelo processor `transform` do Collector.
 - [ ] `scripts/reset.sh` restaura o serviço para `healthy` e limpa PRs/branches `hotfix/zeromttr-*` anteriores.
