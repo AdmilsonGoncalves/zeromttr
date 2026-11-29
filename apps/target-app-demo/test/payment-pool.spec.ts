@@ -1,7 +1,12 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import type http from 'node:http';
 import { chaosManager } from '../src/chaos/chaos.manager.js';
-import { paymentRepository, KnexTimeoutError } from '../src/repositories/payment.repository.js';
+import {
+  paymentRepository,
+  KnexTimeoutError,
+  MAX_STORED_PAYMENTS,
+  PaymentRepository
+} from '../src/repositories/payment.repository.js';
 import { SpanStatusCode, telemetry } from '../src/telemetry/otel.js';
 import {
   createTestServer,
@@ -41,6 +46,30 @@ describe('PaymentRepository Pool & Regression Suite (v2.14.7 vs v2.14.8)', () =>
     description: 'Pagamento PIX Demonstração ZeroMTTR',
     authHeader: 'Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig'
   };
+
+  describe('Payment store retention', () => {
+    it('should evict the oldest payment once the store exceeds its retention limit', async () => {
+      const repository = new PaymentRepository();
+      const input = {
+        amount: 10,
+        currency: 'BRL',
+        payerCpf: validPaymentPayload.payerCpf,
+        merchantCnpj: validPaymentPayload.merchantCnpj,
+        pixKey: validPaymentPayload.pixKey,
+        description: 'Retention check'
+      };
+
+      const first = await repository.createPayment(input);
+      let newest = first;
+      for (let i = 0; i < MAX_STORED_PAYMENTS; i++) {
+        newest = await repository.createPayment(input);
+      }
+
+      expect(await repository.getPaymentById(first.id)).toBeNull();
+      expect(await repository.getPaymentById(newest.id)).toEqual(newest);
+      expect(repository.getStoredPaymentCount()).toBe(MAX_STORED_PAYMENTS);
+    });
+  });
 
   describe('Healthy Pool Behavior (Release v2.14.7 Baseline)', () => {
     it('should process concurrent PIX transactions and release connections strictly in finally block', async () => {

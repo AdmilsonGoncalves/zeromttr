@@ -17,6 +17,11 @@ export class KnexTimeoutError extends Error {
   }
 }
 
+/**
+ * Upper bound on payments kept in memory, so continuous synthetic traffic cannot exhaust the container memory.
+ */
+export const MAX_STORED_PAYMENTS = 1000;
+
 export interface DbClient {
   id: string;
   release: () => void;
@@ -272,7 +277,25 @@ export class PaymentRepository {
     };
 
     this.payments.set(id, payment);
+    this.evictOldestPayments();
     return payment;
+  }
+
+  /**
+   * Returns how many payments are currently retained in memory.
+   */
+  public getStoredPaymentCount(): number {
+    return this.payments.size;
+  }
+
+  private evictOldestPayments(): void {
+    while (this.payments.size > MAX_STORED_PAYMENTS) {
+      const oldestId = this.payments.keys().next().value;
+      if (oldestId === undefined) {
+        return;
+      }
+      this.payments.delete(oldestId);
+    }
   }
 }
 

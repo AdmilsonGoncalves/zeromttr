@@ -41,10 +41,21 @@ describe('GitDiffFinopsTabComponent', () => {
     expect(html).not.toContain('7712');
   });
 
-  it('should_expose_mock_git_diff_and_finops_signals', () => {
+  it('should show the real v2.14.7 to v2.14.8 regression diff', () => {
+    expect(component.deployDiff).toContain(
+      'diff --git a/apps/target-app-demo/src/repositories/payment.repository.ts'
+    );
+    expect(component.deployDiff).toContain('-  private healthyMaxConnections = 10;');
+    expect(component.deployDiff).toContain('+  private healthyMaxConnections = 2;');
+    expect(component.deployDiff).toContain('-          client.release();');
+    expect(component.deployDiff).toContain(
+      '+        const payment = await this.executePaymentInsert(client, input);'
+    );
+    expect(component.deployDiff).not.toContain('acquireTimeoutMillis');
+  });
+
+  it('should expose finops signals for an active incident', () => {
     component.incident = JSON.parse(JSON.stringify(MOCK_INCIDENT));
-    expect(component.mockGitDiff).toContain('acquireTimeoutMillis: 100');
-    expect(component.mockGitDiff).toContain('acquireTimeoutMillis: 5000');
     expect(component.rawBytesFetched()).toBe(MOCK_INCIDENT.finops?.rawBytesFetched);
     expect(component.compactedBytesSent()).toBe(MOCK_INCIDENT.finops?.compactedBytesSent);
     expect(component.finopsReductionSignal()).toBe(84);
