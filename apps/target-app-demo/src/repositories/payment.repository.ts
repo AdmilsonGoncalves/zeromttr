@@ -181,7 +181,7 @@ export class PaymentRepository {
         telemetry.endSpan(span, { code: SpanStatusCode.OK });
         return payment;
       } else {
-        // --- HEALTHY BASELINE (Restored Release v2.14.7) ---
+        // --- HEALTHY BASELINE RESTORED (Release v2.14.7) ---
         // Knex pool max: 10, strictly releasing connections in try { ... } finally { client.release() }
         const client = await this.acquireConnection(traceId);
         try {
