@@ -20,24 +20,27 @@ const SECRET_KEY_NAMES =
  * Masks credentials, API keys and email addresses in free text (e.g. upstream error bodies) and collapses whitespace.
  */
 export function redactSecrets(rawMessage: string): string {
-  return rawMessage
-    .replace(/\s+/g, ' ')
-    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, '$1[REDACTED]@')
-    .replace(
-      new RegExp(
-        `(\\b(?:${SECRET_KEY_NAMES})["']?\\s*[=:]\\s*)(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*')`,
-        'gi'
-      ),
-      '$1"[REDACTED]"'
-    )
-    .replace(
-      new RegExp(`(\\b(?:${SECRET_KEY_NAMES})["']?\\s*[=:]\\s*)[^&\\s,;"'}]+`, 'gi'),
-      '$1[REDACTED]'
-    )
-    .replace(/\bBearer\s+\S+/gi, 'Bearer [REDACTED]')
-    .replace(/\b(?:sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{16,})\b/g, '[REDACTED_KEY]')
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[REDACTED_EMAIL]')
-    .trim();
+  return (
+    rawMessage
+      .replace(/\s+/g, ' ')
+      .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, '$1[REDACTED]@')
+      // Before the key=value rules, which would otherwise consume only the word `Bearer` and expose the credential
+      .replace(/\bBearer\s+[^\s"'},;]+/gi, 'Bearer [REDACTED]')
+      .replace(
+        new RegExp(
+          `(\\b(?:${SECRET_KEY_NAMES})["']?\\s*[=:]\\s*)(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*')`,
+          'gi'
+        ),
+        '$1"[REDACTED]"'
+      )
+      .replace(
+        new RegExp(`(\\b(?:${SECRET_KEY_NAMES})["']?\\s*[=:]\\s*)[^&\\s,;"'}]+`, 'gi'),
+        '$1[REDACTED]'
+      )
+      .replace(/\b(?:sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{16,})\b/g, '[REDACTED_KEY]')
+      .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[REDACTED_EMAIL]')
+      .trim()
+  );
 }
 
 /**

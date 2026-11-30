@@ -1457,6 +1457,145 @@ describe('IncidentService', () => {
     }
   });
 
+  it('should keep hydrating an incident when an older of two pending fetches settles first', async () => {
+    const listeners = new Map<string, Array<(evt: MessageEvent) => void>>();
+    const originalEventSource = globalThis.EventSource;
+    class FakeEventSource {
+      static readonly CLOSED = 2;
+      readyState = 1;
+      onopen: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      addEventListener(type: string, cb: (evt: MessageEvent) => void): void {
+        const current = listeners.get(type) ?? [];
+        current.push(cb);
+        listeners.set(type, current);
+      }
+      close(): void {
+        this.readyState = 2;
+      }
+    }
+    globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
+    const pending: Array<(res: Response) => void> = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          pending.push(resolve);
+        })
+    );
+    const emit = (type: string, payload: Record<string, unknown>) => {
+      for (const handler of listeners.get(type) ?? []) {
+        handler({ data: JSON.stringify(payload) } as MessageEvent);
+      }
+    };
+    const fetchesOf = (id: string) =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).endsWith(`/api/incidents/${id}`)).length;
+
+    const service = new IncidentService();
+    try {
+      service.connectSse('http://localhost:8080');
+      service.currentIncident.set({
+        ...JSON.parse(JSON.stringify(MOCK_INCIDENT)),
+        id: 'inc-current-viewed'
+      });
+      const at = '2026-11-29T21:00:00.000Z';
+      emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-missed',
+        from: IncidentState.RECEIVED,
+        to: IncidentState.INVESTIGATING,
+        at
+      });
+      emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-missed',
+        from: IncidentState.INVESTIGATING,
+        to: IncidentState.ENRICHING,
+        at
+      });
+      expect(fetchesOf('inc-missed')).toBe(2);
+
+      pending[0]?.(new Response('{}', { status: 503 }));
+      await vi.waitFor(() => expect(pending.length).toBeGreaterThanOrEqual(2));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-missed',
+        from: IncidentState.ENRICHING,
+        to: IncidentState.FAILED,
+        at
+      });
+
+      expect(fetchesOf('inc-missed')).toBe(3);
+    } finally {
+      service.disconnectSse();
+      fetchSpy.mockRestore();
+      globalThis.EventSource = originalEventSource;
+    }
+  });
+
+  it('should not let a terminal transition of an abandoned hydration replace a newly created incident', () => {
+    const listeners = new Map<string, Array<(evt: MessageEvent) => void>>();
+    const originalEventSource = globalThis.EventSource;
+    class FakeEventSource {
+      static readonly CLOSED = 2;
+      readyState = 1;
+      onopen: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      addEventListener(type: string, cb: (evt: MessageEvent) => void): void {
+        const current = listeners.get(type) ?? [];
+        current.push(cb);
+        listeners.set(type, current);
+      }
+      close(): void {
+        this.readyState = 2;
+      }
+    }
+    globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
+    const pending: Array<(res: Response) => void> = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          pending.push(resolve);
+        })
+    );
+    const emit = (type: string, payload: Record<string, unknown>) => {
+      for (const handler of listeners.get(type) ?? []) {
+        handler({ data: JSON.stringify(payload) } as MessageEvent);
+      }
+    };
+    const fetchesOf = (id: string) =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).endsWith(`/api/incidents/${id}`)).length;
+
+    const service = new IncidentService();
+    try {
+      service.connectSse('http://localhost:8080');
+      const at = '2026-11-29T21:00:00.000Z';
+      emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-abandoned',
+        from: IncidentState.RECEIVED,
+        to: IncidentState.INVESTIGATING,
+        at
+      });
+      emit(IncidentEventType.CREATED, {
+        incidentId: 'inc-newer',
+        service: 'api-pagamentos-core',
+        severity: 'critical',
+        mode: 'replay',
+        at
+      });
+      emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-abandoned',
+        from: IncidentState.INVESTIGATING,
+        to: IncidentState.FAILED,
+        at
+      });
+
+      expect(fetchesOf('inc-abandoned')).toBe(1);
+      expect(service.currentIncident()?.id).toBe('inc-newer');
+    } finally {
+      service.disconnectSse();
+      fetchSpy.mockRestore();
+      globalThis.EventSource = originalEventSource;
+    }
+  });
+
   it('should keep the staged FSM animation of the viewed incident when another incident fails', () => {
     vi.useFakeTimers();
     const listeners = new Map<string, Array<(evt: MessageEvent) => void>>();

@@ -190,7 +190,8 @@ export class IncidentService {
   readonly isResetting = signal<boolean>(false);
   readonly isSimulatingDecision = signal<boolean>(false);
   private targetStatusRequestSeq = 0;
-  private readonly hydratingIncidentIds = new Set<string>();
+  // Pending detail fetches per incident started by SSE hydration (a count, so an older fetch cannot clear a newer one)
+  private readonly pendingHydrations = new Map<string, number>();
   private targetStatusPollPending = false;
   private simulateDecisionInFlight: Promise<DemoActionResult> | null = null;
   readonly isTogglingTraffic = signal<boolean>(false);
@@ -620,9 +621,14 @@ export class IncidentService {
     this.stopLiveWaitTimer();
     const curr = this.currentIncident();
     if (!curr || curr.id !== incidentId) {
-      this.hydratingIncidentIds.add(incidentId);
+      this.pendingHydrations.set(incidentId, (this.pendingHydrations.get(incidentId) ?? 0) + 1);
       void this.fetchIncident(incidentId, baseUrl).finally(() => {
-        this.hydratingIncidentIds.delete(incidentId);
+        const remaining = (this.pendingHydrations.get(incidentId) ?? 0) - 1;
+        if (remaining > 0) {
+          this.pendingHydrations.set(incidentId, remaining);
+        } else {
+          this.pendingHydrations.delete(incidentId);
+        }
       });
     }
   }
@@ -798,6 +804,8 @@ export class IncidentService {
     this.stopLiveWaitTimer();
     const current = this.currentIncident();
     if (!current || current.id !== payload.incidentId) {
+      // A newer incident took over the view: earlier hydrations must not pull it back
+      this.pendingHydrations.clear();
       this.activeIncidentFetchToken++;
       this.bumpIncidentGeneration(payload.incidentId);
       this.clearVisualStateQueue();
@@ -818,8 +826,7 @@ export class IncidentService {
     // A terminal transition of another incident (e.g. a demo reset closing stale ones) must not pull the view away
     // ...unless that incident is still being hydrated: the pending fetch would be discarded and the view left stale
     const hydrateIfMissing =
-      !TERMINAL_INCIDENT_STATES.has(payload.to) ||
-      this.hydratingIncidentIds.has(payload.incidentId);
+      !TERMINAL_INCIDENT_STATES.has(payload.to) || this.pendingHydrations.has(payload.incidentId);
     const applied = this.patchCurrentIncident(
       payload.incidentId,
       baseUrl,
