@@ -99,6 +99,7 @@ export interface GitDeployDiffOutput {
   truncatedPatch: string;
   finops: FinOpsData;
   suspectFileContent?: string;
+  baselineFileContent?: string;
 }
 
 export interface CreateRemediationPrInput {

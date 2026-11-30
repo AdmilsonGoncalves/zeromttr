@@ -129,4 +129,50 @@ describe('Tool: inspect_git_deploy_diff integration', () => {
     expect(res.parsedContent.suspect_file.content).toBe(fullRepoContent);
     expect(res.parsedContent.suspect_file.content).not.toContain('[TRUNCATED_DIFF]');
   });
+
+  it('should deliver the healthy version of the suspect file without counting it in the FinOps figures', async () => {
+    const filePath = 'apps/target-app-demo/src/repositories/payment.repository.ts';
+    const healthyContent = 'export class PaymentRepository { pool = { max: 10 }; }';
+    const degradedContent = 'export class PaymentRepository { pool = { max: 2 }; }';
+    const callInspect = () =>
+      callMcpTool(server, 'inspect_git_deploy_diff', {
+        base_ref: 'v2.14.7',
+        head_ref: 'v2.14.8',
+        service_path: 'apps/target-app-demo',
+        suspect_keyword: 'payment.repository.ts'
+      });
+
+    mockGithubCompare('AdmilsonGoncalves/zeromttr', 'v2.14.7', 'v2.14.8', {
+      authorLogin: 'admilson-dev',
+      commitMessage: 'perf(db): reduce pool size'
+    });
+    mockGithubGetContents('AdmilsonGoncalves/zeromttr', filePath, 'v2.14.8', {
+      content: degradedContent
+    });
+    mockGithubGetContents('AdmilsonGoncalves/zeromttr', filePath, 'v2.14.7', {
+      content: healthyContent
+    });
+    const withBaseline = await callInspect();
+
+    cleanNock();
+    mockGithubCompare('AdmilsonGoncalves/zeromttr', 'v2.14.7', 'v2.14.8', {
+      authorLogin: 'admilson-dev',
+      commitMessage: 'perf(db): reduce pool size'
+    });
+    mockGithubGetContents('AdmilsonGoncalves/zeromttr', filePath, 'v2.14.8', {
+      content: degradedContent
+    });
+    mockGithubGetContents('AdmilsonGoncalves/zeromttr', filePath, 'v2.14.7', { status: 404 });
+    const withoutBaseline = await callInspect();
+
+    expect(withBaseline.parsedContent.suspect_file.content).toBe(degradedContent);
+    expect(withBaseline.parsedContent.suspect_file.baseline_content).toBe(healthyContent);
+    expect(withoutBaseline.parsedContent.suspect_file.baseline_content).toBeUndefined();
+    expect(withBaseline.parsedContent.raw_bytes_fetched).toBe(
+      withoutBaseline.parsedContent.raw_bytes_fetched
+    );
+    expect(withBaseline.parsedContent.compacted_bytes_sent_to_llm).toBe(
+      withoutBaseline.parsedContent.compacted_bytes_sent_to_llm
+    );
+  });
 });

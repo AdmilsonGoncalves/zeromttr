@@ -39,7 +39,8 @@ export const CollectedEvidenceSchema = z.object({
     authorLogin: z.string(),
     suspectFilePath: z.string(),
     patch: z.string(),
-    suspectFileContent: z.string().optional()
+    suspectFileContent: z.string().optional(),
+    baselineFileContent: z.string().optional()
   }),
   signals: z
     .object({

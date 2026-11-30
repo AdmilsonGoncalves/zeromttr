@@ -90,7 +90,8 @@ export class OrchestratorWorkflow {
           authorLogin: diffOutput.authorLogin,
           suspectFilePath: diffOutput.suspectFilePath,
           patch: diffOutput.truncatedPatch,
-          suspectFileContent: diffOutput.suspectFileContent
+          suspectFileContent: diffOutput.suspectFileContent,
+          baselineFileContent: diffOutput.baselineFileContent
         },
         signals: {
           hasPromqlAnomaly: investigation.hasPromqlAnomaly,

@@ -150,7 +150,9 @@ export function buildSynthesisPrompt(evidence: CollectedEvidence): string {
     ...evidence,
     gitDiff: {
       ...evidence.gitDiff,
-      suspectFileContent: undefined
+      suspectFileContent: undefined,
+      // Only the deterministic fallback restores from the healthy file; an LLM gets the diff instead
+      baselineFileContent: undefined
     }
   };
 

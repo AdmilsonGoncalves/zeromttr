@@ -100,34 +100,13 @@ describe('Adapters Unit Tests', () => {
       expect(genericSynthesis.patchedContent).not.toContain('api-pagamentos-core');
     });
 
-    it('should fetch healthy baseline source from GitHub Contents API with preserved slashes and TARGET_GITHUB_REPO fallback', async () => {
+    it('should restore the healthy baseline delivered with the evidence without any network call', async () => {
       nock.disableNetConnect();
       const healthySource = 'export const pool = { max: 10 };\n';
-      const encoded = Buffer.from(healthySource, 'utf-8').toString('base64');
-
-      const scope = nock('https://api.github.com')
-        .get(
-          '/repos/AdmilsonGoncalves/zeromttr/contents/apps/target-app-demo/src/repositories/payment.repository.ts'
-        )
-        .query({ ref: 'v2.14.7' })
-        .matchHeader('Authorization', 'Bearer ghp_test_token')
-        .reply(200, {
-          encoding: 'base64',
-          content: encoded
-        });
-
-      setIsolatedEnv({
-        GITHUB_OWNER: undefined,
-        GITHUB_REPO: undefined,
-        GITHUB_API_BASE_URL: undefined,
-        TARGET_GITHUB_REPO: 'https://github.com/AdmilsonGoncalves/zeromttr',
-        GITHUB_TOKEN: 'ghp_test_token'
-      });
-
       const adapter = new DeterministicFallbackReasoningAdapter();
 
       const result = await adapter.synthesizeRcaAndPatch({
-        incidentId: 'inc-gh-fallback',
+        incidentId: 'inc-baseline-fallback',
         service: 'payments-service',
         alertName: 'PoolExhausted',
         promqlSummary: { metric: 'm' },
@@ -144,13 +123,43 @@ describe('Adapters Unit Tests', () => {
           suspectCommit: '8f14e45',
           authorLogin: 'dev',
           suspectFilePath: 'apps/target-app-demo/src/repositories/payment.repository.ts',
+          patch: '- max: 10\n+ max: 2',
+          baselineFileContent: healthySource
+        }
+      });
+
+      expect(nock.pendingMocks()).toEqual([]);
+      expect(result.reasoningSource).toBe('fallback');
+      expect(result.patchedContent).toBe(healthySource);
+    });
+
+    it('should describe the diff instead of a patch when the evidence carries no baseline', async () => {
+      const adapter = new DeterministicFallbackReasoningAdapter();
+
+      const result = await adapter.synthesizeRcaAndPatch({
+        incidentId: 'inc-no-baseline',
+        service: 'payments-service',
+        alertName: 'PoolExhausted',
+        promqlSummary: { metric: 'm' },
+        traceAnalysis: {
+          traceId: 'trace-1',
+          criticalOperation: 'pg.pool.acquire',
+          durationMs: 4200,
+          servicesInvolved: ['payments-service']
+        },
+        logSample: 'Pool exhausted',
+        gitDiff: {
+          baseRef: 'v2.14.7',
+          headRef: 'v2.14.8',
+          suspectCommit: '8f14e45',
+          authorLogin: 'dev',
+          suspectFilePath: 'src/pool.ts',
           patch: '- max: 10\n+ max: 2'
         }
       });
 
-      expect(scope.isDone()).toBe(true);
-      expect(result.reasoningSource).toBe('fallback');
-      expect(result.patchedContent).toBe(healthySource);
+      expect(result.patchedContent).toContain('Deterministic fallback remediation summary');
+      expect(result.patchedContent).toContain('- max: 10');
     });
   });
 

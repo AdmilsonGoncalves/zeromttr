@@ -23,6 +23,8 @@ export interface DeployDiffBundle {
     path: string;
     blob_sha: string;
     content: string;
+    /** The same file at `base_ref` (the healthy version), when it exists there. */
+    baseline_content?: string;
   };
   raw_bytes_fetched: number;
   compacted_bytes_sent_to_llm: number;
