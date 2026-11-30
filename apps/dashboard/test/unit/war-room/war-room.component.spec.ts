@@ -13,6 +13,7 @@ import {
 import { I18nService, Language } from '../../../src/app/core/i18n/i18n.service.js';
 import { IncidentService } from '../../../src/app/core/incident.service.js';
 import { SystemSettingsService } from '../../../src/app/core/system-settings.service.js';
+import { DemoSettingsFacade } from '../../../src/app/shared/demo-settings/demo-settings.facade.js';
 import { MOCK_INCIDENT } from '../../../mock-server/mock-data.js';
 import { createWithInjector } from '../../helpers/di.helper.js';
 
@@ -38,7 +39,8 @@ describe('WarRoomComponent', () => {
     // Instantiate component inside a synthetic Angular injection context
     component = createWithInjector(WarRoomComponent, [
       { provide: I18nService, useValue: i18n },
-      { provide: IncidentService, useValue: incidentService }
+      { provide: IncidentService, useValue: incidentService },
+      { provide: DemoSettingsFacade, useClass: DemoSettingsFacade, deps: [] }
     ]);
   });
 
@@ -337,7 +339,8 @@ describe('WarRoomComponent', () => {
     const warRoom = createWithInjector(WarRoomComponent, [
       { provide: I18nService, useValue: i18n },
       { provide: IncidentService, useValue: incidentService },
-      { provide: SystemSettingsService, useValue: settingsService }
+      { provide: SystemSettingsService, useValue: settingsService },
+      { provide: DemoSettingsFacade, useClass: DemoSettingsFacade, deps: [] }
     ]);
     const toastSpy = vi.spyOn(warRoom.messageService, 'add');
 

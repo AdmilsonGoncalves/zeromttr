@@ -11,15 +11,10 @@ import {
 import { isNonEmptyString } from '@zeromttr/utils';
 import { Tag } from 'primeng/tag';
 import { Tooltip } from 'primeng/tooltip';
-import {
-  IncidentExecutionMode,
-  TargetHealthStatus,
-  type IncidentMode,
-  type TargetStatusResponse
-} from '../../core/contract.js';
+import { TargetHealthStatus, type TargetStatusResponse } from '../../core/contract.js';
 import { browserEnv } from '../../core/browser-env.js';
 import { I18nService, Language } from '../../core/i18n/i18n.service.js';
-import { DemoSettingsComponent } from '../../shared/demo-settings/demo-settings.component.js';
+import { DemoSettingsContainerComponent } from '../../shared/demo-settings/demo-settings-container.component.js';
 import { LocaleSwitcherComponent } from '../../shared/locale-switcher/locale-switcher.component.js';
 import { SystemSettingsComponent } from '../../shared/system-settings/system-settings.component.js';
 
@@ -94,7 +89,13 @@ export function resolveDocsManualUrl(
  */
 @Component({
   selector: 'app-war-room-header',
-  imports: [Tag, Tooltip, DemoSettingsComponent, SystemSettingsComponent, LocaleSwitcherComponent],
+  imports: [
+    Tag,
+    Tooltip,
+    DemoSettingsContainerComponent,
+    SystemSettingsComponent,
+    LocaleSwitcherComponent
+  ],
   templateUrl: './war-room-header.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush
 })
@@ -116,15 +117,6 @@ export class WarRoomHeaderComponent {
   readonly demoModeEnabledSignal = signal<boolean>(false);
   readonly sseConnectedSignal = signal<boolean>(false);
   readonly targetStatusSignal = signal<TargetStatusResponse | null>(null);
-  readonly activeModeSignal = signal<IncidentMode>(IncidentExecutionMode.REPLAY);
-  readonly isWorkflowRunningSignal = signal<boolean>(false);
-  readonly liveDemoKeySignal = signal<string>('');
-  readonly requireDemoKeySignal = signal<boolean>(true);
-  readonly simulationLockedByTurnstileSignal = signal<boolean>(false);
-  readonly healthyTrafficActiveSignal = signal<boolean>(false);
-  readonly isTogglingTrafficSignal = signal<boolean>(false);
-  readonly isResettingSignal = signal<boolean>(false);
-  readonly isSimulatingSignal = signal<boolean>(false);
 
   @Input()
   set demoModeEnabled(value: boolean) {
@@ -141,57 +133,7 @@ export class WarRoomHeaderComponent {
     this.targetStatusSignal.set(value);
   }
 
-  @Input({ required: true })
-  set activeMode(value: IncidentMode) {
-    this.activeModeSignal.set(value);
-  }
-
-  @Input({ required: true })
-  set isWorkflowRunning(value: boolean) {
-    this.isWorkflowRunningSignal.set(value);
-  }
-
-  @Input({ required: true })
-  set liveDemoKey(value: string) {
-    this.liveDemoKeySignal.set(value);
-  }
-
-  @Input()
-  set requireDemoKey(value: boolean) {
-    this.requireDemoKeySignal.set(value);
-  }
-
-  @Input()
-  set simulationLockedByTurnstile(value: boolean) {
-    this.simulationLockedByTurnstileSignal.set(value);
-  }
-
-  @Input()
-  set healthyTrafficActive(value: boolean) {
-    this.healthyTrafficActiveSignal.set(value);
-  }
-
-  @Input({ required: true })
-  set isTogglingTraffic(value: boolean) {
-    this.isTogglingTrafficSignal.set(value);
-  }
-
-  @Input({ required: true })
-  set isResetting(value: boolean) {
-    this.isResettingSignal.set(value);
-  }
-
-  @Input({ required: true })
-  set isSimulating(value: boolean) {
-    this.isSimulatingSignal.set(value);
-  }
-
-  @Output() readonly modeChange = new EventEmitter<IncidentMode>();
-  @Output() readonly liveKeyChange = new EventEmitter<string>();
   @Output() readonly langChange = new EventEmitter<Language>();
-  @Output() readonly toggleHealthyTraffic = new EventEmitter<void>();
-  @Output() readonly triggerChaos = new EventEmitter<void>();
-  @Output() readonly resetService = new EventEmitter<void>();
 
   /**
    * Emits the selected UI language when valid.
