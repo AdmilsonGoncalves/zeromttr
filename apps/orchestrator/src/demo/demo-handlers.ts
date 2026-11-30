@@ -14,7 +14,11 @@ import { DemoErrorCode, HttpResponseStatus } from '../http/http-constants.js';
 import type { IncidentRepository } from '../ports/incident-repository.port.js';
 import type { DemoControlPort } from './demo-control.port.js';
 import { asAsyncHandler, parseDemoPayload, type DemoAccessGuards } from './demo-guards.js';
-import type { DemoSessionLifecycle } from './demo-session-lifecycle.js';
+import type {
+  ChaosSessionState,
+  DemoSessionLifecycle,
+  TargetResetCoordinator
+} from './demo-session-lifecycle.js';
 import type { ReplayRunner } from './replay-runner.js';
 import type { SimulateDemoDecision } from './simulate-demo-decision.js';
 import { broadcastTransition } from '../application/broadcast-transition.js';
@@ -53,7 +57,7 @@ export interface DemoHandlerDependencies {
 }
 
 function checkSimulationCooldown(
-  lifecycle: DemoSessionLifecycle,
+  lifecycle: ChaosSessionState,
   cooldownMs: number,
   now: number,
   res: Response
@@ -125,7 +129,7 @@ async function handleSimulateDecisionError(
     incidentId: string;
     action: DecisionAction;
     existingIncident: Incident | null;
-    lifecycle: DemoSessionLifecycle;
+    lifecycle: TargetResetCoordinator;
   }
 ): Promise<void> {
   if (err instanceof IncidentNotFoundError) {

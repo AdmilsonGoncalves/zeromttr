@@ -14,9 +14,13 @@ export interface DemoSessionLifecycleOptions {
   passiveTarget?: boolean;
 }
 
-export interface DemoSessionLifecycle {
+/** Runs demo operations one at a time, so concurrent requests cannot interleave chaos and reset steps. */
+export interface DemoSerializer {
   runSerialized<T>(fn: () => Promise<T>): Promise<T>;
+}
 
+/** Bookkeeping of the last chaos simulation, with a provisional write that can be committed or rolled back. */
+export interface ChaosSessionState {
   getLastChaosTimestamp(): number;
 
   getLastChaosMode(): IncidentMode;
@@ -32,7 +36,10 @@ export interface DemoSessionLifecycle {
   restoreLastChaos(snapshot: LastChaosSnapshot): void;
 
   clearLastChaos(): void;
+}
 
+/** Restoring the target service after a demo reset or an approved live incident. */
+export interface TargetResetCoordinator {
   canResetTarget(): Promise<boolean>;
 
   hasPendingTargetReset(incidentId: string): boolean;
@@ -46,11 +53,20 @@ export interface DemoSessionLifecycle {
   clearPendingLiveReset(): void;
 
   completeApprovalReset(incidentId: string): Promise<void>;
+}
 
+/** Hooks the decision use case calls once an incident is approved. */
+export interface ApprovalResetHooks {
   handleLiveIncidentApproved(incident: Incident): Promise<void>;
 
   retryPendingApprovalReset(incident: Incident): Promise<boolean>;
 }
+
+/**
+ * The demo session as a whole. Handlers and hooks depend on the role they use; only the factory builds the full set.
+ */
+export interface DemoSessionLifecycle
+  extends DemoSerializer, ChaosSessionState, TargetResetCoordinator, ApprovalResetHooks {}
 
 /**
  * Creates a serialized demo session coordinator shared between demo routes and the post-approval hook.
