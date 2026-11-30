@@ -13,9 +13,9 @@ import { HTTP_STATUS } from '@zeromttr/utils/http';
 import { Button } from 'primeng/button';
 import { Tag } from 'primeng/tag';
 import { DecisionUiStatus, UiSeverity } from '../core/constants.js';
+import { incidentStateMeta } from '../core/incident-state-meta.js';
 import {
   DecisionAction,
-  IncidentState,
   type DecisionPayload,
   type IncidentDecisionAction
 } from '../core/contract.js';
@@ -79,7 +79,7 @@ export class DecisionComponent implements OnInit {
     try {
       const detail = await this.incidentService.getIncidentDetail(id);
       if (detail && detail.id === id) {
-        if (detail.state === IncidentState.RESOLVED || detail.state === IncidentState.REJECTED) {
+        if (incidentStateMeta(detail.state).isDecided) {
           this.incidentClosed.set(true);
           this.incidentClosedState.set(detail.state);
         }

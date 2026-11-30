@@ -42,6 +42,7 @@ import {
   type TargetStatusResponse
 } from './contract.js';
 import { DashboardApiErrorCode, FsmStageStatus, FsmVirtualState } from './constants.js';
+import { incidentStateMeta } from './incident-state-meta.js';
 import type { TranslationDictionary } from './i18n/i18n.service.js';
 
 export interface DemoActionResult {
@@ -99,11 +100,6 @@ const MAX_TELEMETRY_HISTORY_POINTS = 45;
 const GRAFANA_ALERT_WAIT_WARNING_SECONDS = 45;
 const HUMAN_SESSION_EXPIRES_IN_HEADER = 'X-Human-Session-Expires-In';
 const HUMAN_SESSION_EXPIRY_MARGIN_SECONDS = 5;
-const TERMINAL_INCIDENT_STATES: ReadonlySet<string> = new Set([
-  IncidentState.RESOLVED,
-  IncidentState.REJECTED,
-  IncidentState.FAILED
-]);
 const SIMULATE_DECISION_TIMEOUT_MS = 30_000;
 // A hung status request must not freeze polling, which skips ticks while a poll is pending. Longer than the backend's
 // own target probe (up to ~20 s with the fallback) so an UNREACHABLE answer still arrives.
@@ -415,8 +411,7 @@ export class IncidentService {
     }
 
     const activeIdx = orderedIncidentStages.findIndex((s) => s.state === currentState);
-    const isTerminal =
-      currentState === IncidentState.RESOLVED || currentState === IncidentState.REJECTED;
+    const isTerminal = incidentStateMeta(currentState).isDecided;
 
     return [
       awaitingAlertStage,
@@ -445,19 +440,7 @@ export class IncidentService {
     if (!state) {
       return this.awaitingIncidentStart() ? 'fsmHintAwaitingAlert' : 'fsmHintIdle';
     }
-    if (state === IncidentState.NOTIFIED) {
-      return 'fsmHintNotified';
-    }
-    if (state === IncidentState.RESOLVED) {
-      return 'fsmHintResolved';
-    }
-    if (state === IncidentState.REJECTED) {
-      return 'fsmHintRejected';
-    }
-    if (state === IncidentState.FAILED) {
-      return 'fsmHintFailed';
-    }
-    return 'fsmHintActive';
+    return incidentStateMeta(state).hintKey;
   });
 
   /**
@@ -577,11 +560,7 @@ export class IncidentService {
   }
 
   private enqueueVisualState(state: IncidentState): void {
-    if (
-      state === IncidentState.RESOLVED ||
-      state === IncidentState.REJECTED ||
-      state === IncidentState.FAILED
-    ) {
+    if (incidentStateMeta(state).isTerminal) {
       this.clearVisualStateQueue();
       return;
     }
@@ -802,7 +781,7 @@ export class IncidentService {
     // A terminal transition of another incident (e.g. a demo reset closing stale ones) must not pull the view away
     // ...unless that incident is still being hydrated: the pending fetch would be discarded and the view left stale
     const hydrateIfMissing =
-      !TERMINAL_INCIDENT_STATES.has(payload.to) ||
+      !incidentStateMeta(payload.to).isTerminal ||
       this.pendingHydrations.has(payload.incidentId) ||
       this.failedHydrations.has(payload.incidentId);
     const applied = this.patchCurrentIncident(
@@ -1483,12 +1462,7 @@ export class IncidentService {
       }
 
       const curr = this.currentIncident();
-      if (
-        curr &&
-        curr.state !== IncidentState.RESOLVED &&
-        curr.state !== IncidentState.REJECTED &&
-        curr.state !== IncidentState.FAILED
-      ) {
+      if (curr && !incidentStateMeta(curr.state).isTerminal) {
         await this.fetchIncident(curr.id, baseUrl);
       }
     } finally {

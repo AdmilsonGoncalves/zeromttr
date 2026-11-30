@@ -15,6 +15,7 @@ import { Button } from 'primeng/button';
 import { Tag } from 'primeng/tag';
 import { Tooltip } from 'primeng/tooltip';
 import { UiSeverity } from '../../core/constants.js';
+import { incidentStateMeta } from '../../core/incident-state-meta.js';
 import { IncidentState, NotificationStatus, type IncidentDetail } from '../../core/contract.js';
 import { I18nService, type TranslationDictionary } from '../../core/i18n/i18n.service.js';
 
@@ -76,16 +77,7 @@ export class RemediationPanelComponent {
       return { labelKey: 'githubPrIdleStatus', severity: UiSeverity.SECONDARY };
     }
     const state = this.displayedFsmStateSignal() ?? incident.state;
-    if (state === IncidentState.RESOLVED) {
-      return { labelKey: 'githubPrApprovedStatus', severity: UiSeverity.SUCCESS };
-    }
-    if (state === IncidentState.REJECTED) {
-      return { labelKey: 'githubPrRejectedStatus', severity: UiSeverity.DANGER };
-    }
-    if (state === IncidentState.FAILED) {
-      return { labelKey: 'githubPrClosedStatus', severity: UiSeverity.DANGER };
-    }
-    return { labelKey: 'githubPrOpenStatus', severity: UiSeverity.SUCCESS };
+    return incidentStateMeta(state).prBadge;
   });
 
   readonly safeResendPreview = computed<string>(() => {
