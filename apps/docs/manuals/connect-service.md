@@ -23,9 +23,15 @@ Independentemente do modo escolhido abaixo, configure no `.env` compartilhado en
 TARGET_GITHUB_REPO=minha-org/minha-api-pedidos
 TARGET_BASE_BRANCH=main
 TARGET_SERVICE_PATH=apps/minha-api-pedidos
+TARGET_BASE_REF=v1.4.0
+TARGET_HEAD_REF=v1.5.0
 ```
 
 > O `mcp-server` lê `TARGET_GITHUB_REPO` e `TARGET_BASE_BRANCH` para consultar diffs e abrir PRs; o orquestrador envia `TARGET_SERVICE_PATH` em cada inspeção para priorizar no diff os arquivos da pasta do serviço e também aceita `TARGET_REPO_URL` como URL completa exibida no War Room.
+>
+> `TARGET_BASE_BRANCH` define apenas o destino dos Pull Requests. O diff compara `TARGET_BASE_REF` com `TARGET_HEAD_REF` sempre que o serviço não informa `version`/`previousHealthyVersion` (como no modo passivo abaixo). Sem elas, o padrão são as tags da demo (`v2.14.7` e `v2.14.8`), que não existem no seu repositório: defina tags, branches ou SHAs válidos dele.
+>
+> Valores salvos em **Configurações (⚙️)**, como a pasta do serviço e as refs de comparação, têm precedência sobre o `.env`. Se já houver um valor salvo, altere-o por lá.
 
 ## Escolha o modo de monitoramento de status
 

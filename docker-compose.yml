@@ -222,6 +222,7 @@ services:
       - TARGET_REPO_URL=${TARGET_REPO_URL:-}
       - TARGET_BASE_REF=${TARGET_BASE_REF:-v2.14.7}
       - TARGET_HEAD_REF=${TARGET_HEAD_REF:-v2.14.8}
+      - INCIDENT_STORE_PATH=${INCIDENT_STORE_PATH:-/app/var/incidents.json}
       - TARGET_SERVICE_PATH=${TARGET_SERVICE_PATH:-apps/target-app-demo}
       - TARGET_BASE_BRANCH=${TARGET_BASE_BRANCH:-release/target-v2.14.8}
       - ON_CALL_ENGINEER_EMAIL=${ON_CALL_ENGINEER_EMAIL:-oncall-sre@example.com}
