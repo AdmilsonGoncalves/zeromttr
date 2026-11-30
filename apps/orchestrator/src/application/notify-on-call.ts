@@ -17,6 +17,7 @@ import type { ToolsPort, SendPostMortemOutput } from '../ports/tools.port.js';
 import type { Clock } from '../ports/clock.port.js';
 import type { EventBroadcasterPort } from '../ports/event-broadcaster.port.js';
 import type { LoggerPort } from '../ports/logger.port.js';
+import { broadcastTransition } from './broadcast-transition.js';
 
 export interface NotifyOnCallResult {
   emailId: string;
@@ -118,13 +119,7 @@ export class NotifyOnCall {
         ? `Post-mortem notification fallback (degraded: ${failureReason})`
         : TransitionReason.NOTIFIED_ON_CALL;
       const transition = incident.transition(IncidentState.NOTIFIED, transitionReason);
-      this.broadcaster.broadcast(IncidentEventType.TRANSITION, {
-        incidentId: incident.id,
-        from: transition.from,
-        to: transition.to,
-        at: transition.at,
-        reason: transition.reason
-      });
+      broadcastTransition(this.broadcaster, incident.id, transition);
     }
 
     const notificationStatus = isDegraded

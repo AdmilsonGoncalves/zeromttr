@@ -1,9 +1,5 @@
 import { isFilled, isNonEmptyArray, nowIso, toErrorMessage } from '@zeromttr/utils';
-import {
-  IncidentEventType,
-  OrchestratorDefault,
-  TransitionReason
-} from '../domain/incident-enums.js';
+import { OrchestratorDefault, TransitionReason } from '../domain/incident-enums.js';
 import { IncidentState } from '../domain/incident-state.js';
 import { OrchestratorLogEvent } from '../domain/log-enums.js';
 import type { SpanNode } from '../domain/rca-report.js';
@@ -17,6 +13,7 @@ import type {
 import type { TargetStatusPort, TargetStatus } from '../ports/target-status.port.js';
 import type { EventBroadcasterPort } from '../ports/event-broadcaster.port.js';
 import type { LoggerPort } from '../ports/logger.port.js';
+import { broadcastTransition } from './broadcast-transition.js';
 
 export interface InvestigateResult {
   incidentId: string;
@@ -62,13 +59,7 @@ export class InvestigateIncident {
       );
       await this.repository.save(incident);
 
-      this.broadcaster.broadcast(IncidentEventType.TRANSITION, {
-        incidentId: incident.id,
-        from: transition.from,
-        to: transition.to,
-        at: transition.at,
-        reason: transition.reason
-      });
+      broadcastTransition(this.broadcaster, incident.id, transition);
     }
 
     const nowMs = Date.now();

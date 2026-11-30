@@ -9,6 +9,7 @@ import { IncidentState } from '../domain/incident-state.js';
 import type { IncidentRepository } from '../ports/incident-repository.port.js';
 import type { ToolsPort, GitDeployDiffOutput } from '../ports/tools.port.js';
 import type { EventBroadcasterPort } from '../ports/event-broadcaster.port.js';
+import { broadcastTransition } from './broadcast-transition.js';
 
 export type DiffTargetSettings = Pick<
   SystemSettings,
@@ -55,13 +56,7 @@ export class EnrichWithDeployDiff {
       );
       await this.repository.save(incident);
 
-      this.broadcaster.broadcast(IncidentEventType.TRANSITION, {
-        incidentId: incident.id,
-        from: transition.from,
-        to: transition.to,
-        at: transition.at,
-        reason: transition.reason
-      });
+      broadcastTransition(this.broadcaster, incident.id, transition);
     }
 
     const diffOutput = await this.tools.inspectGitDeployDiff({

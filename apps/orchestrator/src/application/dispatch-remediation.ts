@@ -31,6 +31,7 @@ import type {
 } from '../ports/reasoning.port.js';
 import type { EventBroadcasterPort } from '../ports/event-broadcaster.port.js';
 import type { LoggerPort } from '../ports/logger.port.js';
+import { broadcastTransition } from './broadcast-transition.js';
 
 export interface DispatchRemediationResult {
   rcaReport: RcaReport;
@@ -333,13 +334,7 @@ export class DispatchRemediation {
     reason: TransitionReason
   ): void {
     const transition = incident.transition(targetState, reason);
-    this.broadcaster.broadcast(IncidentEventType.TRANSITION, {
-      incidentId: incident.id,
-      from: transition.from,
-      to: transition.to,
-      at: transition.at,
-      reason: transition.reason
-    });
+    broadcastTransition(this.broadcaster, incident.id, transition);
   }
 
   private isAcceptableLlmPatch(

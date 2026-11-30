@@ -15,6 +15,7 @@ import { IncidentState } from '../domain/incident-state.js';
 import { computeAlertFingerprint } from '../domain/fingerprint.js';
 import type { IncidentRepository } from '../ports/incident-repository.port.js';
 import type { EventBroadcasterPort } from '../ports/event-broadcaster.port.js';
+import { broadcastTransition } from './broadcast-transition.js';
 
 export const GrafanaAlertItemSchema = z
   .object({
@@ -224,13 +225,7 @@ export class HandleAlert {
         : TransitionReason.STALE_PROCESSING_TIMEOUT;
     const transition = existing.transition(IncidentState.FAILED, reason);
     await this.repository.save(existing);
-    this.broadcaster.broadcast(IncidentEventType.TRANSITION, {
-      incidentId: existing.id,
-      from: transition.from,
-      to: transition.to,
-      at: transition.at,
-      reason: transition.reason
-    });
+    broadcastTransition(this.broadcaster, existing.id, transition);
     return { status: 'expired' };
   }
 

@@ -11,6 +11,7 @@ import type { EventBroadcasterPort } from '../ports/event-broadcaster.port.js';
 import type { IncidentRepository } from '../ports/incident-repository.port.js';
 import type { LoggerPort } from '../ports/logger.port.js';
 import type { ToolsPort } from '../ports/tools.port.js';
+import { broadcastTransition } from './broadcast-transition.js';
 
 export class InvalidDecisionSignatureError extends Error {
   public constructor(message = 'Invalid or expired decision HMAC signature') {
@@ -94,13 +95,7 @@ export async function applyIncidentDecision(
     source: options.source
   });
 
-  broadcaster.broadcast(IncidentEventType.TRANSITION, {
-    incidentId: incident.id,
-    from: transition.from,
-    to: transition.to,
-    at: transition.at,
-    reason: transition.reason
-  });
+  broadcastTransition(broadcaster, incident.id, transition);
 
   return incident;
 }

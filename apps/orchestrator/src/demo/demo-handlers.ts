@@ -6,11 +6,7 @@ import {
   IncidentAlreadyResolvedError,
   IncidentNotFoundError
 } from '../application/decision-helpers.js';
-import {
-  DecisionAction,
-  IncidentEventType,
-  IncidentExecutionMode
-} from '../domain/incident-enums.js';
+import { DecisionAction, IncidentExecutionMode } from '../domain/incident-enums.js';
 import type { EventBroadcasterPort } from '../ports/event-broadcaster.port.js';
 import type { Incident, IncidentMode } from '../domain/incident.js';
 import { IncidentState } from '../domain/incident-state.js';
@@ -21,6 +17,7 @@ import { asAsyncHandler, parseDemoPayload, type DemoAccessGuards } from './demo-
 import type { DemoSessionLifecycle } from './demo-session-lifecycle.js';
 import type { ReplayRunner } from './replay-runner.js';
 import type { SimulateDemoDecision } from './simulate-demo-decision.js';
+import { broadcastTransition } from '../application/broadcast-transition.js';
 
 export const DemoChaosPayloadSchema = z
   .object({
@@ -100,13 +97,9 @@ async function markIncidentsFailedOnReset(
     try {
       const transition = inc.transition(IncidentState.FAILED, 'Demo reset by operator');
       await repository.save(inc);
-      broadcaster?.broadcast(IncidentEventType.TRANSITION, {
-        incidentId: inc.id,
-        from: transition.from,
-        to: transition.to,
-        at: transition.at,
-        reason: transition.reason
-      });
+      if (broadcaster) {
+        broadcastTransition(broadcaster, inc.id, transition);
+      }
     } catch {
       failedIncidentIds.push(inc.id);
     }
