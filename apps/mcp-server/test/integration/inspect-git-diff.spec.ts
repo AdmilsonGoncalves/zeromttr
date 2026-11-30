@@ -175,4 +175,31 @@ describe('Tool: inspect_git_deploy_diff integration', () => {
       withoutBaseline.parsedContent.compacted_bytes_sent_to_llm
     );
   });
+
+  it('should deliver a healthy baseline above the suspect file cap without cutting it', async () => {
+    const filePath = 'apps/target-app-demo/src/repositories/payment.repository.ts';
+    const largeBaseline = `export class PaymentRepository {\n${'// healthy line\n'.repeat(2000)}}\n`;
+    expect(largeBaseline.length).toBeGreaterThan(24_000);
+
+    mockGithubCompare('AdmilsonGoncalves/zeromttr', 'v2.14.7', 'v2.14.8', {
+      authorLogin: 'admilson-dev',
+      commitMessage: 'perf(db): reduce pool size'
+    });
+    mockGithubGetContents('AdmilsonGoncalves/zeromttr', filePath, 'v2.14.8', {
+      content: 'export class PaymentRepository {}'
+    });
+    mockGithubGetContents('AdmilsonGoncalves/zeromttr', filePath, 'v2.14.7', {
+      content: largeBaseline
+    });
+
+    const res = await callMcpTool(server, 'inspect_git_deploy_diff', {
+      base_ref: 'v2.14.7',
+      head_ref: 'v2.14.8',
+      service_path: 'apps/target-app-demo',
+      suspect_keyword: 'payment.repository.ts'
+    });
+
+    expect(res.parsedContent.suspect_file.baseline_content).toBe(largeBaseline);
+    expect(res.parsedContent.suspect_file.baseline_content).not.toContain('[TRUNCATED_DIFF]');
+  });
 });

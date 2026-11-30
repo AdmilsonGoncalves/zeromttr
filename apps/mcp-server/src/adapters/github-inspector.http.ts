@@ -194,7 +194,7 @@ export class GithubInspectorHttpAdapter implements RepoInspectorPort {
   }
 
   /**
-   * Reads a file at a Git ref, returning undefined when it does not exist there or the lookup fails.
+   * Reads a whole file at a Git ref, returning undefined when it does not exist there or the lookup fails.
    */
   private async fetchFileAtRef(filePath: string, ref: string): Promise<string | undefined> {
     const encodedPath = filePath.split('/').map(encodeURIComponent).join('/');
@@ -217,8 +217,9 @@ export class GithubInspectorHttpAdapter implements RepoInspectorPort {
       if (!data?.content) {
         return undefined;
       }
-      const decoded = Buffer.from(data.content, 'base64').toString('utf-8');
-      return truncateDiff(decoded, MAX_SUSPECT_FILE_CHARS);
+      // Not capped like the suspect file: the baseline never reaches an LLM prompt and the fallback restores it as a
+      // whole file, so a cut copy would become a broken patch
+      return Buffer.from(data.content, 'base64').toString('utf-8');
     } catch {
       return undefined;
     }
