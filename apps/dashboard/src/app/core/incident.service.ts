@@ -41,6 +41,7 @@ import {
   type TargetSaturation,
   type TargetStatusResponse
 } from './contract.js';
+import { browserEnv } from './browser-env.js';
 import { DashboardApiErrorCode, FsmStageStatus, FsmVirtualState } from './constants.js';
 import { incidentStateMeta } from './incident-state-meta.js';
 import type { TranslationDictionary } from './i18n/i18n.service.js';
@@ -207,17 +208,13 @@ export class IncidentService {
   });
 
   constructor() {
-    try {
-      const savedKey = globalThis.localStorage?.getItem(LIVE_DEMO_KEY_STORAGE_KEY);
-      if (isNonEmptyString(savedKey)) {
-        this.liveDemoKey.set(savedKey);
-      }
-      const savedMode = globalThis.localStorage?.getItem(ACTIVE_MODE_STORAGE_KEY);
-      if (savedMode === IncidentExecutionMode.LIVE && isNonEmptyString(this.liveDemoKey())) {
-        this.activeMode.set(IncidentExecutionMode.LIVE);
-      }
-    } catch {
-      // Ignore storage access errors in headless/SSR environments
+    const savedKey = browserEnv.storage.get(LIVE_DEMO_KEY_STORAGE_KEY);
+    if (isNonEmptyString(savedKey)) {
+      this.liveDemoKey.set(savedKey);
+    }
+    const savedMode = browserEnv.storage.get(ACTIVE_MODE_STORAGE_KEY);
+    if (savedMode === IncidentExecutionMode.LIVE && isNonEmptyString(this.liveDemoKey())) {
+      this.activeMode.set(IncidentExecutionMode.LIVE);
     }
   }
 
@@ -449,11 +446,7 @@ export class IncidentService {
   setActiveMode(mode: IncidentMode): void {
     this.activeModeModifiedByUser = true;
     this.activeMode.set(mode);
-    try {
-      globalThis.localStorage?.setItem(ACTIVE_MODE_STORAGE_KEY, mode);
-    } catch {
-      // Ignore storage access errors
-    }
+    browserEnv.storage.set(ACTIVE_MODE_STORAGE_KEY, mode);
   }
 
   /**
@@ -461,14 +454,10 @@ export class IncidentService {
    */
   setLiveDemoKey(key: string): void {
     this.liveDemoKey.set(key);
-    try {
-      if (isNonEmptyString(key)) {
-        globalThis.localStorage?.setItem(LIVE_DEMO_KEY_STORAGE_KEY, key);
-      } else {
-        globalThis.localStorage?.removeItem(LIVE_DEMO_KEY_STORAGE_KEY);
-      }
-    } catch {
-      // Ignore storage access errors
+    if (isNonEmptyString(key)) {
+      browserEnv.storage.set(LIVE_DEMO_KEY_STORAGE_KEY, key);
+    } else {
+      browserEnv.storage.remove(LIVE_DEMO_KEY_STORAGE_KEY);
     }
   }
 
@@ -1060,13 +1049,7 @@ export class IncidentService {
   }
 
   private hasSavedReplayMode(): boolean {
-    try {
-      return (
-        globalThis.localStorage?.getItem(ACTIVE_MODE_STORAGE_KEY) === IncidentExecutionMode.REPLAY
-      );
-    } catch {
-      return false;
-    }
+    return browserEnv.storage.get(ACTIVE_MODE_STORAGE_KEY) === IncidentExecutionMode.REPLAY;
   }
 
   private cancelPendingDemoConfigRetry(): void {
@@ -1186,13 +1169,8 @@ export class IncidentService {
               }
             }
             if (isPublicLive && !this.activeModeModifiedByUser) {
-              try {
-                const savedMode = globalThis.localStorage?.getItem(ACTIVE_MODE_STORAGE_KEY);
-                if (savedMode === IncidentExecutionMode.LIVE) {
-                  this.activeMode.set(IncidentExecutionMode.LIVE);
-                }
-              } catch {
-                // Ignore storage access errors
+              if (browserEnv.storage.get(ACTIVE_MODE_STORAGE_KEY) === IncidentExecutionMode.LIVE) {
+                this.activeMode.set(IncidentExecutionMode.LIVE);
               }
             }
             this.syncLiveModeWithActiveTraffic();

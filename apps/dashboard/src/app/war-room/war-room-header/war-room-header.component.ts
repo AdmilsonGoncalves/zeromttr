@@ -17,6 +17,7 @@ import {
   type IncidentMode,
   type TargetStatusResponse
 } from '../../core/contract.js';
+import { browserEnv } from '../../core/browser-env.js';
 import { I18nService, Language } from '../../core/i18n/i18n.service.js';
 import { DemoSettingsComponent } from '../../shared/demo-settings/demo-settings.component.js';
 import { LocaleSwitcherComponent } from '../../shared/locale-switcher/locale-switcher.component.js';
@@ -51,16 +52,6 @@ function normalizeRuntimeDocsDomain(raw?: string | null): string | null {
     return `https://${trimmed}`;
   }
   return null;
-}
-
-function readRuntimeDocsDomainMeta(): string | undefined {
-  if (typeof document === 'undefined') {
-    return undefined;
-  }
-  return (
-    document.querySelector('meta[name="zeromttr-docs-domain"]')?.getAttribute('content') ??
-    undefined
-  );
 }
 
 /**
@@ -113,8 +104,8 @@ export class WarRoomHeaderComponent {
 
   readonly docsManualUrl = computed<string>(() => {
     const configuredBaseUrl = import.meta.env?.VITE_DOCS_URL;
-    const runtimeDocsDomain = readRuntimeDocsDomainMeta();
-    const hostname = typeof window !== 'undefined' ? window.location.hostname : undefined;
+    const runtimeDocsDomain = browserEnv.metaContent('zeromttr-docs-domain');
+    const hostname = browserEnv.locationHostname();
     return resolveDocsManualUrl(this.i18n.currentLang(), {
       configuredBaseUrl,
       runtimeDocsDomain,
