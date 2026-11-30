@@ -36,6 +36,7 @@ import {
   type TargetStatusResponse
 } from './contract.js';
 import { browserEnv } from './browser-env.js';
+import { submitSignedDecision } from './decision-api.js';
 import { IncidentEventStream } from './incident-event-stream.js';
 import { buildFsmStages, resolveFsmHintKey, type FsmStageItem } from './fsm-stages.js';
 import { incidentStateMeta } from './incident-state-meta.js';
@@ -1307,28 +1308,9 @@ export class IncidentService {
     payload: DecisionPayload,
     baseUrl = ''
   ): Promise<boolean> {
-    try {
-      const res = await fetch(
-        `${baseUrl}/api/incidents/${encodeURIComponent(incidentId)}/decision`,
-        {
-          method: 'POST',
-          headers: { [HTTP_HEADERS.CONTENT_TYPE]: CONTENT_TYPE.JSON },
-          body: JSON.stringify(payload)
-        }
-      );
-
-      this.decisionStatusCode.set(res.status);
-      if (res.ok) {
-        this.decisionError.set(null);
-        return true;
-      }
-      const data = (await res.json().catch(() => null)) as { error?: string } | null;
-      this.decisionError.set(data?.error ?? null);
-      return false;
-    } catch (err) {
-      this.decisionStatusCode.set(null);
-      this.decisionError.set(toErrorMessage(err));
-      return false;
-    }
+    const result = await submitSignedDecision(incidentId, payload, baseUrl);
+    this.decisionStatusCode.set(result.status);
+    this.decisionError.set(result.error);
+    return result.ok;
   }
 }
