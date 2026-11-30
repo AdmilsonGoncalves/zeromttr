@@ -27,6 +27,26 @@ describe('DemoSettingsContainerComponent (TestBed)', () => {
     return { fixture, incidentService, facade, child };
   }
 
+  it('should use the one root facade that the War Room registers its actions on', () => {
+    const { fixture, facade, child } = setup();
+    const triggerChaos = vi.fn();
+
+    // A second lookup returns the same root instance, so whoever registers handlers reaches this container
+    expect(TestBed.inject(DemoSettingsFacade)).toBe(facade);
+    expect(fixture.componentInstance.facade).toBe(facade);
+
+    facade.registerActions({
+      changeMode: vi.fn(),
+      changeLiveKey: vi.fn(),
+      toggleHealthyTraffic: vi.fn(),
+      triggerChaos,
+      resetService: vi.fn()
+    });
+    child.triggerChaos.emit();
+
+    expect(triggerChaos).toHaveBeenCalledTimes(1);
+  });
+
   it('should render the demo controls from the state the facade exposes', () => {
     const { fixture, incidentService, child } = setup();
 

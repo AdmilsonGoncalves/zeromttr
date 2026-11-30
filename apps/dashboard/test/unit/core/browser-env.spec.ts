@@ -62,9 +62,10 @@ describe('browserEnv', () => {
     const stop = browserEnv.onResize(listener);
 
     window.dispatchEvent(new Event('resize'));
+    expect(listener).toHaveBeenCalledTimes(1);
+
     stop();
     window.dispatchEvent(new Event('resize'));
-
     expect(listener).toHaveBeenCalledTimes(1);
   });
 

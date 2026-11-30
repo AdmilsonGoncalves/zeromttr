@@ -1,12 +1,12 @@
 import '@angular/compiler';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { IncidentExecutionMode } from '../../../src/app/core/contract.js';
-import { IncidentService } from '../../../src/app/core/incident.service.js';
+import { IncidentExecutionMode } from '../../src/app/core/contract.js';
+import { IncidentService } from '../../src/app/core/incident.service.js';
 import {
   DemoSettingsFacade,
   type DemoSettingsActions
-} from '../../../src/app/shared/demo-settings/demo-settings.facade.js';
-import { createWithInjector } from '../../helpers/di.helper.js';
+} from '../../src/app/shared/demo-settings/demo-settings.facade.js';
+import { createWithInjector } from '../helpers/di.helper.js';
 
 function createActions() {
   return {
