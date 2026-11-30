@@ -27,7 +27,13 @@ const activeMetadata = LOCALE_METADATA[currentLocale] ?? LOCALE_METADATA['pt-BR'
 const config: Config = {
   title: activeMetadata.title,
   tagline: activeMetadata.tagline,
-  favicon: 'img/logo.svg',
+  favicon: 'img/favicon.png',
+  headTags: [
+    {
+      tagName: 'link',
+      attributes: { rel: 'apple-touch-icon', href: '/img/apple-touch-icon.png' }
+    }
+  ],
 
   url: docsUrl,
   baseUrl: '/',
@@ -91,8 +97,8 @@ const config: Config = {
     navbar: {
       title: 'ZeroMTTR Manual',
       logo: {
-        alt: 'ZeroMTTR Shield Logo',
-        src: 'img/logo.svg'
+        alt: 'ZeroMTTR logo',
+        src: 'img/logo.png'
       },
       items: [
         {

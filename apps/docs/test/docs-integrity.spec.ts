@@ -128,6 +128,29 @@ describe('ZeroMTTR Docusaurus manual integrity', () => {
     expect(existsSync(resolve(APP_ROOT, 'static', image ?? ''))).toBe(true);
   });
 
+  it('should use the brand icon for the favicon, the navbar logo and the Apple touch icon, all present in static assets', () => {
+    const navbarLogo = (config.themeConfig as { navbar?: { logo?: { src?: string } } } | undefined)
+      ?.navbar?.logo?.src;
+    const headTags = (config.headTags ?? []) as Array<{
+      tagName: string;
+      attributes?: Record<string, string>;
+    }>;
+    const appleIcon = headTags.find((tag) => tag.attributes?.rel === 'apple-touch-icon')?.attributes
+      ?.href;
+
+    expect(config.favicon).toBe('img/favicon.png');
+    expect(navbarLogo).toBe('img/logo.png');
+    expect(appleIcon).toBe('/img/apple-touch-icon.png');
+    for (const asset of [config.favicon, navbarLogo, appleIcon?.replace(/^\//, '')]) {
+      expect(existsSync(resolve(APP_ROOT, 'static', asset ?? ''))).toBe(true);
+    }
+    // The PNG is the only favicon: a generated .ico looked worse in the tab and must not come back
+    expect(existsSync(resolve(APP_ROOT, 'static/img/favicon.ico'))).toBe(false);
+    // The favicon is the 40x40 PNG supplied for the brand, used as is
+    const png = readFileSync(resolve(APP_ROOT, 'static', config.favicon ?? ''));
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([40, 40]);
+  });
+
   it('should_build_robots_txt_listing_every_locale_sitemap_from_the_configured_site_url', () => {
     expect(
       buildRobotsTxt('https://manual.example.test/', ['pt-BR', 'en-US', 'es-ES'], 'pt-BR')
