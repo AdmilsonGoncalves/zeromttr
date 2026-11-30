@@ -231,6 +231,8 @@ export const PT_TRANSLATIONS: TranslationDictionary = {
     'Aprovação registrada e incidente resolvido. Os dados permanecem na tela para inspeção.',
   toastDecisionRejectedSummary: 'Hotfix rejeitado',
   toastDecisionRejectedDetail:
+    'Rejeição registrada e incidente encerrado. Os dados permanecem na tela para inspeção.',
+  toastDecisionRejectedLiveDetail:
     'Rejeição registrada e incidente encerrado. O serviço continua degradado: use Restaurar Serviço para simular outro incidente.',
   toastHealthyTrafficStartedSummary: 'Tráfego saudável ativado',
   toastHealthyTrafficStartedDetail:

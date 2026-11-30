@@ -2,6 +2,7 @@ import '@angular/compiler';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ElementRef } from '@angular/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MOCK_INCIDENT } from '../../../mock-server/mock-data.js';
 import { IncidentState, NotificationStatus } from '../../../src/app/core/contract.js';
@@ -179,6 +180,61 @@ describe('RemediationPanelComponent', () => {
     component.openDecision();
     component.closeDecision();
     expect(component.isDecisionOpenSignal()).toBe(false);
+  });
+
+  it('should close the options when Escape is pressed, and only act while they are open', () => {
+    const focus = vi.fn();
+    component.onDecisionEscape();
+    expect(component.isDecisionOpenSignal()).toBe(false);
+    expect(focus).not.toHaveBeenCalled();
+
+    component.openDecision();
+    component.onDecisionEscape();
+    expect(component.isDecisionOpenSignal()).toBe(false);
+  });
+
+  it('should not render the options already expanded for the next incident or after demo mode returns', () => {
+    component.openDecision();
+    component.displayedFsmState = IncidentState.RESOLVED;
+    expect(component.isDecisionOpenSignal()).toBe(false);
+
+    component.openDecision();
+    component.demoModeEnabled = false;
+    expect(component.isDecisionOpenSignal()).toBe(false);
+
+    component.demoModeEnabled = true;
+    component.displayedFsmState = IncidentState.NOTIFIED;
+    expect(component.isDecisionOpenSignal()).toBe(false);
+  });
+
+  it('should close the options when the human check becomes pending', () => {
+    component.openDecision();
+    component.simulationLockedByTurnstile = true;
+    expect(component.isDecisionOpenSignal()).toBe(false);
+  });
+
+  it('should move focus to the first option on open and back to the Decision button on Escape', () => {
+    vi.useFakeTimers();
+    try {
+      const focused: string[] = [];
+      const host = {
+        querySelector: (selector: string) => ({ focus: () => focused.push(selector) })
+      };
+      const withHost = createWithInjector(RemediationPanelComponent, [
+        { provide: I18nService, useValue: i18n },
+        { provide: ElementRef, useValue: new ElementRef(host) }
+      ]);
+
+      withHost.openDecision();
+      vi.runAllTimers();
+      expect(focused).toEqual(['[data-decision-actions] button']);
+
+      withHost.onDecisionEscape();
+      vi.runAllTimers();
+      expect(focused).toEqual(['[data-decision-actions] button', '[data-decision-trigger] button']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('should not keep the options open once a decision is in flight or the human check is pending', () => {

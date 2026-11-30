@@ -227,6 +227,8 @@ export const EN_TRANSLATIONS: TranslationDictionary = {
     'Approval recorded and incident resolved. Incident data remains on screen for inspection.',
   toastDecisionRejectedSummary: 'Hotfix rejected',
   toastDecisionRejectedDetail:
+    'Rejection recorded and incident closed. The data stays on screen for inspection.',
+  toastDecisionRejectedLiveDetail:
     'Rejection recorded and incident closed. The service stays degraded: use Restore Service to simulate another incident.',
   toastHealthyTrafficStartedSummary: 'Healthy traffic started',
   toastHealthyTrafficStartedDetail: 'Continuous healthy requests streaming to {{service}}.',

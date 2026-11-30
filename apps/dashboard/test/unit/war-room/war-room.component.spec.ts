@@ -222,6 +222,26 @@ describe('WarRoomComponent', () => {
     expect(toastSpy).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
   });
 
+  it('should only say the service stays degraded after a rejection in live mode', async () => {
+    vi.spyOn(incidentService, 'simulateDecision').mockResolvedValue({ ok: true, status: 200 });
+    const toastSpy = vi.spyOn(component.messageService, 'add');
+
+    incidentService.activeMode.set(IncidentExecutionMode.LIVE);
+    await component.onSimulateRejection();
+    expect(toastSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ detail: i18n.t('toastDecisionRejectedLiveDetail') })
+    );
+
+    incidentService.activeMode.set(IncidentExecutionMode.REPLAY);
+    await component.onSimulateRejection();
+    expect(toastSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ detail: i18n.t('toastDecisionRejectedDetail') })
+    );
+    expect(i18n.t('toastDecisionRejectedDetail')).not.toBe(
+      i18n.t('toastDecisionRejectedLiveDetail')
+    );
+  });
+
   it('should display error or warning toast on 403, 429 and network errors from demo actions', async () => {
     const toastSpy = vi.spyOn(component.messageService, 'add');
 

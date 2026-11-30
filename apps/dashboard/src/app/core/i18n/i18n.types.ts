@@ -212,6 +212,7 @@ export interface TranslationDictionary {
   toastDecisionApprovedDetail: string;
   toastDecisionRejectedSummary: string;
   toastDecisionRejectedDetail: string;
+  toastDecisionRejectedLiveDetail: string;
   toastHealthyTrafficStartedSummary: string;
   toastHealthyTrafficStartedDetail: string;
   toastHealthyTrafficStoppedSummary: string;

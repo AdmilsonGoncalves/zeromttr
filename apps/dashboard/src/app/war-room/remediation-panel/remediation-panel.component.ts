@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   EventEmitter,
   HostListener,
   Input,
@@ -48,6 +49,8 @@ export class RemediationPanelComponent {
   @Input()
   set demoModeEnabled(value: boolean) {
     this.demoModeEnabledSignal.set(value);
+    // The expanded options belong to the button that was on screen: a stale one must not reappear later
+    this.closeDecision();
   }
 
   @Input()
@@ -58,6 +61,7 @@ export class RemediationPanelComponent {
   @Input()
   set displayedFsmState(value: IncidentState | undefined) {
     this.displayedFsmStateSignal.set(value);
+    this.closeDecision();
   }
 
   @Input()
@@ -82,11 +86,22 @@ export class RemediationPanelComponent {
   /** Approve and reject live under one Decision button, which expands in place into the two options. */
   readonly isDecisionOpenSignal = signal<boolean>(false);
 
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef, { optional: true });
+
   openDecision(): void {
     if (this.simulationLockedByTurnstileSignal() || this.isSimulatingDecisionSignal()) {
       return;
     }
     this.isDecisionOpenSignal.set(true);
+    // The Decision button is replaced by the options, so keyboard focus moves to the first of them
+    this.focusOnNextTick('[data-decision-actions] button');
+  }
+
+  /** Swapping the buttons drops the focused element; focus is placed again once the new one is rendered. */
+  private focusOnNextTick(selector: string): void {
+    setTimeout(() => {
+      this.host?.nativeElement.querySelector<HTMLElement>(selector)?.focus();
+    }, 0);
   }
 
   closeDecision(): void {
@@ -116,7 +131,11 @@ export class RemediationPanelComponent {
 
   @HostListener('document:keydown.escape')
   onDecisionEscape(): void {
+    if (!this.isDecisionOpenSignal()) {
+      return;
+    }
     this.closeDecision();
+    this.focusOnNextTick('[data-decision-trigger] button');
   }
 
   readonly prBadge = computed<PrBadgeConfig>(() => {

@@ -372,7 +372,12 @@ export class WarRoomComponent implements OnInit, OnDestroy {
     this.messageService.add({
       severity: ToastSeverity.ERROR,
       summary: this.i18n.t('toastDecisionRejectedSummary'),
-      detail: this.i18n.t('toastDecisionRejectedDetail'),
+      // Only a live target is left degraded; replay never degrades the real one
+      detail: this.i18n.t(
+        this.incidentService.activeMode() === IncidentExecutionMode.LIVE
+          ? 'toastDecisionRejectedLiveDetail'
+          : 'toastDecisionRejectedDetail'
+      ),
       life: 5000
     });
   }
