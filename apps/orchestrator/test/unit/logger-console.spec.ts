@@ -111,4 +111,33 @@ describe('ConsoleJsonLogger', () => {
     expect(parsed.message).not.toContain('top-secret');
     expect(parsed.message).toContain('token=[REDACTED]');
   });
+
+  it('should mask a whole query value that contains an apostrophe', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const logger = new ConsoleJsonLogger(LogLevel.INFO);
+
+    logger.warn({
+      event: OrchestratorLogEvent.RESEND_NOTIFICATION_DEGRADED,
+      message: "GET /x?token=alpha'beta&keep=1"
+    });
+
+    const parsed = JSON.parse(String(warnSpy.mock.calls[0][0]));
+    expect(parsed.message).not.toMatch(/alpha|beta/);
+    expect(parsed.message).toContain('token=[REDACTED]');
+    expect(parsed.message).toContain('keep=1');
+  });
+
+  it('should keep an apostrophe that closes a quoted query value from swallowing the next field', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const logger = new ConsoleJsonLogger(LogLevel.INFO);
+
+    logger.warn({
+      event: OrchestratorLogEvent.RESEND_NOTIFICATION_DEGRADED,
+      message: "{'url':'/x?token=abc','authorization':'Bearer top-secret'}"
+    });
+
+    const parsed = JSON.parse(String(warnSpy.mock.calls[0][0]));
+    expect(parsed.message).not.toContain('abc');
+    expect(parsed.message).not.toContain('top-secret');
+  });
 });
