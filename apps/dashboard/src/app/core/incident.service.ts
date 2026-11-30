@@ -7,10 +7,9 @@ import {
   isNonEmptyString,
   isNumber,
   percentage,
-  round,
-  toErrorMessage
+  round
 } from '@zeromttr/utils';
-import { CONTENT_TYPE, HTTP_HEADERS, HTTP_STATUS } from '@zeromttr/utils/http';
+import { HTTP_STATUS } from '@zeromttr/utils/http';
 import {
   type AlertSuppressedEvent,
   DecisionAction,
@@ -37,6 +36,7 @@ import {
 } from './contract.js';
 import { browserEnv } from './browser-env.js';
 import { submitSignedDecision } from './decision-api.js';
+import { DemoApiClient, type DemoActionResult } from './demo-api-client.js';
 import { IncidentEventStream } from './incident-event-stream.js';
 import { buildFsmStages, resolveFsmHintKey, type FsmStageItem } from './fsm-stages.js';
 import { incidentStateMeta } from './incident-state-meta.js';
@@ -44,14 +44,7 @@ import { resolveTargetSaturation } from './target-saturation.js';
 import { TurnstileSession } from './turnstile-session.js';
 import type { TranslationDictionary } from './i18n/i18n.service.js';
 
-export interface DemoActionResult {
-  ok: boolean;
-  status?: number;
-  error?: string;
-  errorCode?: string;
-  retryAfterSeconds?: number;
-}
-
+export type { DemoActionResult } from './demo-api-client.js';
 export type { FsmStageItem } from './fsm-stages.js';
 
 export interface TelemetryHistoryPoint {
@@ -134,6 +127,7 @@ export class IncidentService {
   readonly liveDemoKey = signal<string>('');
   readonly publicLiveDemo = signal<boolean>(false);
   private readonly turnstile = new TurnstileSession();
+  private readonly demoApi = new DemoApiClient(this.turnstile, () => this.liveDemoKey());
   readonly turnstileSiteKey = this.turnstile.siteKey;
   readonly turnstileRequired = this.turnstile.required;
   readonly turnstileToken = this.turnstile.token;
@@ -928,70 +922,6 @@ export class IncidentService {
   }
 
   /**
-   * Fetches a demo mutation endpoint and tracks the server-side human-verification session: the
-   * `X-Human-Session-Expires-In` header means the signed session cookie is active (even when the action
-   * itself is rejected, e.g. cooldown), while an expired/missing Turnstile session re-arms the challenge.
-   */
-  private async demoFetch(url: string, init: RequestInit): Promise<Response> {
-    const requestStartedAt = Date.now();
-    const sessionSeq = this.turnstile.beginObservation();
-    const res = await fetch(url, init);
-    await this.turnstile.observeResponse(res, sessionSeq, requestStartedAt);
-    return res;
-  }
-
-  private buildDemoHeaders(
-    includeJsonContentType = false,
-    turnstileToken: string | null = this.turnstileToken()
-  ): Record<string, string> {
-    const headers: Record<string, string> = {};
-    if (includeJsonContentType) {
-      headers[HTTP_HEADERS.CONTENT_TYPE] = CONTENT_TYPE.JSON;
-    }
-    const key = this.liveDemoKey();
-    if (isNonEmptyString(key)) {
-      headers[HTTP_HEADERS.LIVE_DEMO_KEY] = key.trim();
-    }
-    if (isNonEmptyString(turnstileToken)) {
-      headers[HTTP_HEADERS.CF_TURNSTILE_RESPONSE] = turnstileToken.trim();
-    }
-    return headers;
-  }
-
-  private async readErrorPayload(
-    res: Response
-  ): Promise<{ error: string; errorCode?: string; retryAfterSeconds?: number }> {
-    try {
-      const body = (await res.json()) as {
-        error?: unknown;
-        code?: unknown;
-        retryAfterSeconds?: unknown;
-      };
-      const errorCode = isNonEmptyString(body?.code) ? body.code : undefined;
-      const retryAfterSeconds = isNumber(body?.retryAfterSeconds)
-        ? body.retryAfterSeconds
-        : undefined;
-      if (isNonEmptyString(body?.error)) {
-        return {
-          error: body.error,
-          ...(errorCode !== undefined ? { errorCode } : {}),
-          ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {})
-        };
-      }
-      if (retryAfterSeconds !== undefined || errorCode !== undefined) {
-        return {
-          error: `HTTP ${res.status}`,
-          ...(errorCode !== undefined ? { errorCode } : {}),
-          ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {})
-        };
-      }
-    } catch {
-      // Ignore non-JSON error payloads
-    }
-    return { error: `HTTP ${res.status}` };
-  }
-
-  /**
    * Starts periodic polling of `/api/target/status` so live telemetry metrics stay current
    * and recovers missed incident updates when SSE is offline.
    */
@@ -1085,30 +1015,13 @@ export class IncidentService {
    */
   async toggleHealthyTraffic(enable: boolean, baseUrl = ''): Promise<DemoActionResult> {
     this.isTogglingTraffic.set(true);
-    const reservedToken = this.turnstile.reserveToken();
     try {
-      const res = await this.demoFetch(`${baseUrl}/api/demo/healthy-traffic`, {
-        method: 'POST',
-        headers: this.buildDemoHeaders(true, reservedToken),
-        body: JSON.stringify({ enable })
+      return await this.demoApi.execute(`${baseUrl}/api/demo/healthy-traffic`, {
+        body: { enable },
+        onRejected: () => this.fetchTargetStatus(baseUrl),
+        onAccepted: () => this.fetchTargetStatus(baseUrl)
       });
-
-      if (!res.ok) {
-        await this.fetchTargetStatus(baseUrl);
-        const errPayload = await this.readErrorPayload(res);
-        return {
-          ok: false,
-          status: res.status,
-          ...errPayload
-        };
-      }
-
-      await this.fetchTargetStatus(baseUrl);
-      return { ok: true, status: res.status };
-    } catch (err) {
-      return { ok: false, error: toErrorMessage(err) };
     } finally {
-      this.turnstile.resetAfterRequest(reservedToken);
       this.isTogglingTraffic.set(false);
     }
   }
@@ -1118,53 +1031,37 @@ export class IncidentService {
    */
   async triggerChaos(baseUrl = ''): Promise<DemoActionResult> {
     this.isSimulating.set(true);
-    const reservedToken = this.turnstile.reserveToken();
-
     try {
       const mode = this.activeMode();
       const previousIncident = this.currentIncident();
-      const res = await this.demoFetch(`${baseUrl}/api/demo/chaos`, {
-        method: 'POST',
-        headers: this.buildDemoHeaders(true, reservedToken),
-        body: JSON.stringify({ mode })
+      return await this.demoApi.execute(`${baseUrl}/api/demo/chaos`, {
+        body: { mode },
+        onRejected: () => this.fetchTargetStatus(baseUrl),
+        onAccepted: async () => {
+          if (previousIncident) {
+            this.dismissedIncidentIds.add(previousIncident.id);
+          }
+          // A detail fetch still pending (e.g. at startup) must not re-select its incident while the new one is awaited
+          this.activeIncidentFetchToken++;
+          this.selectionResetSeq++;
+          this.pendingHydrations.clear();
+          this.failedHydrations.clear();
+
+          this.clearVisualStateQueue();
+          this.chaosTriggeredAtMs = Date.now();
+          this.currentIncident.set(null);
+          this.awaitingIncidentStart.set(true);
+
+          if (mode === IncidentExecutionMode.LIVE) {
+            this.startLiveWaitTimer();
+          } else {
+            this.stopLiveWaitTimer();
+          }
+
+          await this.fetchTargetStatus(baseUrl);
+        }
       });
-
-      if (!res.ok) {
-        await this.fetchTargetStatus(baseUrl);
-        const errPayload = await this.readErrorPayload(res);
-        return {
-          ok: false,
-          status: res.status,
-          ...errPayload
-        };
-      }
-
-      if (previousIncident) {
-        this.dismissedIncidentIds.add(previousIncident.id);
-      }
-      // A detail fetch still pending (e.g. at startup) must not re-select its incident while the new one is awaited
-      this.activeIncidentFetchToken++;
-      this.selectionResetSeq++;
-      this.pendingHydrations.clear();
-      this.failedHydrations.clear();
-
-      this.clearVisualStateQueue();
-      this.chaosTriggeredAtMs = Date.now();
-      this.currentIncident.set(null);
-      this.awaitingIncidentStart.set(true);
-
-      if (mode === IncidentExecutionMode.LIVE) {
-        this.startLiveWaitTimer();
-      } else {
-        this.stopLiveWaitTimer();
-      }
-
-      await this.fetchTargetStatus(baseUrl);
-      return { ok: true, status: res.status };
-    } catch (err) {
-      return { ok: false, error: toErrorMessage(err) };
     } finally {
-      this.turnstile.resetAfterRequest(reservedToken);
       this.isSimulating.set(false);
     }
   }
@@ -1174,50 +1071,36 @@ export class IncidentService {
    */
   async resetChaos(baseUrl = '', clearIncident = false): Promise<DemoActionResult> {
     this.isResetting.set(true);
-    const reservedToken = this.turnstile.reserveToken();
     try {
-      const res = await this.demoFetch(`${baseUrl}/api/demo/reset`, {
-        method: 'POST',
-        headers: this.buildDemoHeaders(false, reservedToken)
+      return await this.demoApi.execute(`${baseUrl}/api/demo/reset`, {
+        onRejected: () => this.fetchTargetStatus(baseUrl),
+        onAccepted: async () => {
+          if (clearIncident) {
+            this.syncFallbackGeneration++;
+            this.activeIncidentFetchToken++;
+            this.selectionResetSeq++;
+            // An abandoned fetch must not be revived by a later terminal transition and re-select its incident
+            this.pendingHydrations.clear();
+            this.failedHydrations.clear();
+            const current = this.currentIncident();
+            if (current) {
+              this.dismissedIncidentIds.add(current.id);
+            }
+            this.awaitingIncidentStart.set(false);
+            this.stopLiveWaitTimer();
+            this.clearVisualStateQueue();
+            this.currentIncident.set(null);
+          } else {
+            const current = this.currentIncident();
+            if (current) {
+              await this.fetchIncident(current.id, baseUrl);
+            }
+          }
+
+          await this.fetchTargetStatus(baseUrl);
+        }
       });
-      if (!res.ok) {
-        await this.fetchTargetStatus(baseUrl);
-        const errPayload = await this.readErrorPayload(res);
-        return {
-          ok: false,
-          status: res.status,
-          ...errPayload
-        };
-      }
-
-      if (clearIncident) {
-        this.syncFallbackGeneration++;
-        this.activeIncidentFetchToken++;
-        this.selectionResetSeq++;
-        // An abandoned fetch must not be revived by a later terminal transition and re-select its incident
-        this.pendingHydrations.clear();
-        this.failedHydrations.clear();
-        const current = this.currentIncident();
-        if (current) {
-          this.dismissedIncidentIds.add(current.id);
-        }
-        this.awaitingIncidentStart.set(false);
-        this.stopLiveWaitTimer();
-        this.clearVisualStateQueue();
-        this.currentIncident.set(null);
-      } else {
-        const current = this.currentIncident();
-        if (current) {
-          await this.fetchIncident(current.id, baseUrl);
-        }
-      }
-
-      await this.fetchTargetStatus(baseUrl);
-      return { ok: true, status: res.status };
-    } catch (err) {
-      return { ok: false, error: toErrorMessage(err) };
     } finally {
-      this.turnstile.resetAfterRequest(reservedToken);
       this.isResetting.set(false);
     }
   }
@@ -1253,22 +1136,16 @@ export class IncidentService {
       return { ok: false, error: 'No active incident selected' };
     }
 
-    const reservedToken = this.turnstile.reserveToken();
     const payload: SimulateDecisionPayload = {
       incidentId: incident.id,
       action
     };
 
-    try {
+    return this.demoApi.execute(`${baseUrl}/api/demo/simulate-decision`, {
+      body: payload,
       // Bounded so a silent server cannot leave the approve button disabled; the decision may still have applied
-      const res = await this.demoFetch(`${baseUrl}/api/demo/simulate-decision`, {
-        signal: AbortSignal.timeout(SIMULATE_DECISION_TIMEOUT_MS),
-        method: 'POST',
-        headers: this.buildDemoHeaders(true, reservedToken),
-        body: JSON.stringify(payload)
-      });
-
-      if (res.ok) {
+      signal: AbortSignal.timeout(SIMULATE_DECISION_TIMEOUT_MS),
+      onAccepted: async () => {
         this.bumpIncidentGeneration(payload.incidentId);
         this.clearVisualStateQueue();
         this.currentIncident.update((curr) => {
@@ -1284,20 +1161,8 @@ export class IncidentService {
           };
         });
         await this.fetchTargetStatus(baseUrl);
-        return { ok: true, status: res.status };
       }
-
-      const errPayload = await this.readErrorPayload(res);
-      return {
-        ok: false,
-        status: res.status,
-        ...errPayload
-      };
-    } catch (err) {
-      return { ok: false, error: toErrorMessage(err) };
-    } finally {
-      this.turnstile.resetAfterRequest(reservedToken);
-    }
+    });
   }
 
   /**
