@@ -6,6 +6,7 @@ import {
   Router
 } from 'express';
 import type { IncidentRepository } from '../ports/incident-repository.port.js';
+import type { EventBroadcasterPort } from '../ports/event-broadcaster.port.js';
 import type { TargetStatusPort } from '../ports/target-status.port.js';
 import type { DemoControlPort } from './demo-control.port.js';
 import { createDemoAccessGuards } from './demo-guards.js';
@@ -36,6 +37,7 @@ export interface DemoRouterDependencies {
   simulateDemoDecision: SimulateDemoDecision;
   replayRunner?: ReplayRunner;
   repository?: IncidentRepository;
+  broadcaster?: EventBroadcasterPort;
   targetStatusPort?: TargetStatusPort;
   lifecycle?: DemoSessionLifecycle;
   dashboardAuthMiddleware?: RequestHandler;
@@ -97,7 +99,8 @@ export function createDemoRouter(dependencies: DemoRouterDependencies): Router {
       lifecycle,
       demoControlPort: dependencies.demoControlPort,
       replayRunner: dependencies.replayRunner,
-      repository: dependencies.repository
+      repository: dependencies.repository,
+      broadcaster: dependencies.broadcaster
     })
   );
   router.post(

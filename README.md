@@ -149,6 +149,8 @@ npx @modelcontextprotocol/inspector
 
 ## 5. Deterministic Demo Scenario (`v2.14.7` vs. `v2.14.8`)
 
+> The demo tags and the `release/target-v2.14.8` branch live in the public sandbox repository **[`AdmilsonGoncalves/zeromttr-demo-target`](https://github.com/AdmilsonGoncalves/zeromttr-demo-target)** (`TARGET_GITHUB_REPO`), so hotfix PRs opened by the live demo never touch this repository.
+
 To reproduce real Pull Requests deterministically without ever breaking `master`:
 
 - **Tag `v2.14.7` (on `master`):** Healthy baseline of `apps/target-app-demo` (`api-pagamentos-core`) with properly sized connection pool configuration. `master` always remains green.

@@ -25,16 +25,6 @@ export function resolveFirstNonEmpty(...candidates: Array<string | null | undefi
 }
 
 /**
- * Capitalizes the first character of a string and lowercases the remainder.
- */
-export function capitalize(str: string): string {
-  if (!str) {
-    return '';
-  }
-  return str.charAt(0).toUpperCase() + str.slice(1).toLowerCase();
-}
-
-/**
  * Truncates a string to a maximum character length, appending a suffix if truncated.
  */
 export function truncate(str: string, maxChars: number, suffix = '...'): string {

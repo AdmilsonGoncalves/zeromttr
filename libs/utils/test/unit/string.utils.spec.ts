@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  capitalize,
   escapeHtml,
   isNonEmptyString,
   isSafeRelativePath,
@@ -56,15 +55,6 @@ describe('string.utils', () => {
 
     it('should handle empty or whitespace strings', () => {
       expect(truncate('', 5)).toBe('');
-    });
-  });
-
-  describe('capitalize', () => {
-    it('should capitalize first character of a string', () => {
-      expect(capitalize('hello')).toBe('Hello');
-      expect(capitalize('WORLD')).toBe('World');
-      expect(capitalize('')).toBe('');
-      expect(capitalize('a')).toBe('A');
     });
   });
 

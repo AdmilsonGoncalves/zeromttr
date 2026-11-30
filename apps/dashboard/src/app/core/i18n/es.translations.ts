@@ -4,7 +4,6 @@ export const ES_TRANSLATIONS: TranslationDictionary = {
   // === App, Header & Mode Controls ===
   appTitle: 'ZeroMTTR — War Room',
   appSubtitle: 'Remediación Autónoma de Incidentes y Gobernanza Humana',
-  headerMenuBtn: 'Menú',
   headerMenuAriaLabel: 'Abrir demostración',
   sseConnected: 'SSE Conectado',
   sseOffline: 'SSE Desconectado',
@@ -50,27 +49,6 @@ export const ES_TRANSLATIONS: TranslationDictionary = {
   finopsTokensSaved: 'Tokens ahorrados',
   finopsBytesFetched: 'Bytes Brutos Recolectados',
   finopsBytesSent: 'Bytes Compactados Enviados',
-
-  // === Pipeline & Remediation Steps ===
-  pipelineTitle: 'Pipeline de Remediación en Vivo',
-  step1Title: 'Webhook de Grafana Recibido',
-  step1Desc: 'Alerta de anomalía de latencia p99 y tasa de error 5xx recibida de la pila LGTM.',
-  step2Title: 'PromQL y Exemplar Trace ID Recolectados',
-  step2Desc: 'Serie temporal analizada con reducción FinOps (+25%) y exemplar extraído (+25%).',
-  step3Title: 'Span Crítico Aislado en Tempo',
-  step3Desc: 'Tempo aisló el span con error pg.pool.acquire de 4.71s (+25%).',
-  step4Title: 'Log Enmascarado Extraído de Loki',
-  step4Desc: 'Log de error filtrado por trace_id con PII enmascarada en el borde vía OTTL.',
-  step5Title: 'Deploy Diff Inspeccionado en GitHub',
-  step5Desc:
-    'Diff v2.14.7...v2.14.8 correlacionado con el cambio de pool en el repositorio (+25% ⇒ 4/4 Señales).',
-  step6Title: 'Prompt Validado por PiiPromptGuard',
-  step6Desc: 'Auditoría fail-closed de CPF, CNPJ, PIX y JWT: 0 fugas residuales.',
-  step7Title: 'Síntesis RCA/Patch y PR Abierto en GitHub',
-  step7Desc: 'Gemini LLM sintetizó la causa raíz quirúrgica y abrió la rama hotfix/zeromttr-*.',
-  step8Title: 'Post-Mortem Enviado vía Resend',
-  step8Desc:
-    'Informe ejecutivo enviado al ingeniero de guardia con enlace HMAC en #fragment para aprobación.',
 
   // === Remediation Flow & Hints ===
   fsmFlowLabel: 'Flujo de Remediación',
@@ -181,8 +159,6 @@ export const ES_TRANSLATIONS: TranslationDictionary = {
   hmacExpiredError: 'El enlace de decisión HMAC ha expirado',
 
   // === Target Telemetry & Healthy Traffic ===
-  healthyTrafficStartBtn: '▶ Tráfico Saludable',
-  healthyTrafficStopBtn: '⏹ Detener Tráfico',
   healthyTrafficActiveBadge: 'Tráfico Activo',
   healthyTrafficIdleBadge: 'Inactivo',
   targetTelemetryLabel: 'Telemetría Objetivo',
@@ -219,10 +195,6 @@ export const ES_TRANSLATIONS: TranslationDictionary = {
     'Verificación humana pendiente — las acciones de demostración siguen bloqueadas.',
   turnstileReopenBtn: 'Verificar',
   tooltipTurnstilePending: 'Esperando la finalización del desafío de verificación humana.',
-  tooltipModeSelector:
-    'Alterna entre Modo Live (Gemini, GitHub y Resend reales) y Modo Replay (ejecución grabada).',
-  tooltipLiveKeyInput:
-    'Ingrese la clave LIVE_DEMO_KEY configurada en el servidor para habilitar el Modo Live.',
   tooltipSimulateIncident:
     'Inicia el incidente: degrada el servicio objetivo (v2.14.8) en Modo Live o reproduce la grabación en Modo Replay.',
   tooltipRestoreService:

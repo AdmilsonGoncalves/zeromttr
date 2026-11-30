@@ -65,7 +65,7 @@ docker compose up -d
 - **Prioridade:** Testes de integração e E2E primeiro (`test/integration/`). Testes unitários (`test/unit/`) são reservados estritamente para funções puras de apoio (Módulo-11, regexes ANATEL/BACEN, FinOps, renderizador de templates).
 - **Helpers:** Criar helpers reutilizáveis em `test/helpers/` antes das suítes de teste, sem duplicar chamadas HTTP Supertest ou montagens de payload.
 - **TDD:** Escrever os _Happy Paths_ e _Unhappy Paths_ antes do código de produção (Red → Green → Refactor), utilizando tabelas parametrizadas (`it.each`) para regexes e validações.
-- **Nomenclatura:** Nomear os casos de teste pelo comportamento esperado (`should_...`).
+- **Nomenclatura:** Nomear os casos de teste pelo comportamento esperado, em frase com espaços (`should keep the decision expiry after reload`), nunca em `should_snake_case`.
 - **Proibição:** É estritamente proibido chamar APIs externas reais (Gemini, GitHub, Resend) na suíte automatizada. Utilizar interceptadores HTTP (`nock`).
 
 ---
@@ -96,6 +96,7 @@ docker compose up -d
 
 - **Criação de Tags e Branches de Demo:** As tags `v2.14.7` e `v2.14.8` e a branch `release/target-v2.14.8` só são criadas ao final da Fase 3, após `hotfix-verify.yml`, `pnpm-lock.yaml` e testes do `target-app-demo` existirem na `master`.
 - **Disparo de Deploy na VPS:** Tags `v2.14.*` jamais disparam deploy; apenas tags de versão da plataforma `v1.*.*` ou `workflow_dispatch` acionam o job `deploy-vps`.
+- **Repositório da Demo:** Desde 29/11/2026, as tags `v2.14.7`/`v2.14.8` e a branch `release/target-v2.14.8` vivem em `AdmilsonGoncalves/zeromttr-demo-target` (configurado via `TARGET_GITHUB_REPO`). Os PRs de hotfix da demo são abertos lá; nunca recrie essas refs neste repositório.
 - **Saúde da Master:** A branch `master` permanece sempre verde e saudável (`v2.14.7`). A regressão vive exclusivamente em `release/target-v2.14.8`.
 
 ---

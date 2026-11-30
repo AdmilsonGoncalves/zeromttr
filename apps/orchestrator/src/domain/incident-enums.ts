@@ -30,7 +30,8 @@ export enum TransitionReason {
   NOTIFIED_ON_CALL = 'On-call notification dispatched via Resend',
   DECISION_TTL_EXPIRED = 'Incident decision TTL expired without action',
   STALE_PROCESSING_TIMEOUT = 'Stale incident processing timed out',
-  PIPELINE_FAILED = 'Pipeline execution failed'
+  PIPELINE_FAILED = 'Pipeline execution failed',
+  INTERRUPTED_BY_RESTART = 'Pipeline interrupted by an orchestrator restart'
 }
 
 export enum OrchestratorDefault {

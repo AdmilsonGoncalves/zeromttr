@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, Input, computed, inject, signal } from '@angular/core';
-import { round } from '@zeromttr/utils';
-import { MOCK_GIT_DIFF } from '../../../core/constants.js';
+import { clamp, round } from '@zeromttr/utils';
+import { DEPLOY_REGRESSION_DIFF } from '../../../core/constants.js';
 import type { IncidentDetail } from '../../../core/contract.js';
 import { I18nService } from '../../../core/i18n/i18n.service.js';
 
@@ -19,7 +19,7 @@ export class GitDiffFinopsTabComponent {
   readonly incidentSignal = signal<IncidentDetail | null>(null);
   readonly finopsReductionSignal = signal<number>(0);
   readonly estimatedTokensSavedSignal = signal<number>(0);
-  readonly mockGitDiff = MOCK_GIT_DIFF;
+  readonly deployDiff = DEPLOY_REGRESSION_DIFF;
 
   @Input()
   set incident(value: IncidentDetail | null) {
@@ -49,9 +49,6 @@ export class GitDiffFinopsTabComponent {
     if (!finops || finops.rawBytesFetched <= 0) {
       return 0;
     }
-    return Math.min(
-      100,
-      Math.max(2, round((finops.compactedBytesSent / finops.rawBytesFetched) * 100, 1))
-    );
+    return clamp(round((finops.compactedBytesSent / finops.rawBytesFetched) * 100, 1), 2, 100);
   });
 }

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import nock from 'nock';
 import { getMcpDomainStatus } from '../../src/domain/mcp-domain-status.js';
+import { resolveLogLevel } from '../../src/transport/logger.js';
 import { checkMcpApplicationHealth } from '../../src/application/check-mcp-health.js';
 import { GrafanaAnnotationsHttpAdapter } from '../../src/adapters/grafana-annotations.http.js';
 import { ResendHttpAdapter } from '../../src/adapters/resend.http.js';
@@ -120,5 +121,17 @@ describe('mcp-server foundation', () => {
 
     expect(result.traces).toEqual([]);
     expect(scope.isDone()).toBe(true);
+  });
+});
+
+describe('resolveLogLevel', () => {
+  it.each([
+    ['unset', undefined, 'info'],
+    ['a valid level', 'debug', 'debug'],
+    ['the silent level', 'silent', 'silent'],
+    ['an upper-case level with spaces', ' WARN ', 'warn'],
+    ['an unknown level', 'warning', 'info']
+  ])('should resolve %s to a level pino accepts', (_label, raw, expected) => {
+    expect(resolveLogLevel(raw)).toBe(expected);
   });
 });

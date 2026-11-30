@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import nock from 'nock';
 import { McpClientAdapter } from '../../../src/adapters/mcp.client.js';
-import { FileIncidentRepository } from '../../../src/adapters/repo.file.js';
+import { FileIncidentRepository, MAX_RETAINED_INCIDENTS } from '../../../src/adapters/repo.file.js';
+import { resolveMcpTimeoutMs } from '../../../src/adapters/mcp.client.js';
 import { HttpTargetStatusAdapter } from '../../../src/adapters/target-status.http.js';
 import { DeterministicFallbackReasoningAdapter } from '../../../src/adapters/llm.fallback.js';
 import { TypeScriptPatchSyntaxValidator } from '../../../src/adapters/patch-syntax-validator.js';
@@ -184,6 +185,88 @@ describe('Adapters Unit Tests', () => {
       const reloadedRepo = new FileIncidentRepository(tempFile);
       const fromFile = await reloadedRepo.findById('inc-repo-001');
       expect(fromFile?.id).toBe('inc-repo-001');
+    });
+
+    it('should keep at most the retention limit by evicting the oldest terminal incidents first', async () => {
+      setIsolatedEnv({ INCIDENT_STORE_PATH: undefined });
+      const repo = new FileIncidentRepository();
+      const openIncident = new Incident({
+        id: 'inc-retention-open',
+        service: 'api-pagamentos-core',
+        severity: 'critical',
+        fingerprint: 'alert:retention-open',
+        state: IncidentState.NOTIFIED
+      });
+      await repo.save(openIncident);
+      for (let i = 0; i <= MAX_RETAINED_INCIDENTS; i++) {
+        await repo.save(
+          new Incident({
+            id: `inc-retention-${i}`,
+            service: 'api-pagamentos-core',
+            severity: 'critical',
+            fingerprint: `alert:retention-${i}`,
+            state: IncidentState.FAILED
+          })
+        );
+      }
+
+      expect((await repo.findAll()).length).toBe(MAX_RETAINED_INCIDENTS);
+      expect(await repo.findById('inc-retention-open')).not.toBeNull();
+      expect(await repo.findById('inc-retention-0')).toBeNull();
+      expect(await repo.findById('inc-retention-1')).toBeNull();
+      expect(await repo.findById(`inc-retention-${MAX_RETAINED_INCIDENTS}`)).not.toBeNull();
+    });
+
+    it('should keep a recently finished incident when an older one is updated before the limit is reached', async () => {
+      setIsolatedEnv({ INCIDENT_STORE_PATH: undefined });
+      const repo = new FileIncidentRepository();
+      const buildIncident = (i: number, state: IncidentState) =>
+        new Incident({
+          id: `inc-recency-${i}`,
+          service: 'api-pagamentos-core',
+          severity: 'critical',
+          fingerprint: `alert:recency-${i}`,
+          state
+        });
+      await repo.save(buildIncident(0, IncidentState.NOTIFIED));
+      for (let i = 1; i < MAX_RETAINED_INCIDENTS; i++) {
+        await repo.save(buildIncident(i, IncidentState.FAILED));
+      }
+
+      // The first incident is rejected now, then a new incident pushes the store over the limit
+      const rejected = await repo.findById('inc-recency-0');
+      if (!rejected) {
+        throw new Error('expected the notified incident to be stored');
+      }
+      rejected.transition(IncidentState.REJECTED);
+      await repo.save(rejected);
+      await repo.save(buildIncident(MAX_RETAINED_INCIDENTS, IncidentState.FAILED));
+
+      expect((await repo.findAll()).length).toBe(MAX_RETAINED_INCIDENTS);
+      expect((await repo.findLatestByFingerprint('alert:recency-0'))?.state).toBe(
+        IncidentState.REJECTED
+      );
+      expect(await repo.findById('inc-recency-1')).toBeNull();
+    });
+
+    it('should keep the decision expiry of a notified incident after reload', async () => {
+      const repo = new FileIncidentRepository(tempFile);
+      const incident = new Incident({
+        id: 'inc-repo-expiry',
+        service: 'api-pagamentos-core',
+        severity: 'critical',
+        fingerprint: 'alert:expiry',
+        state: IncidentState.NOTIFIED,
+        notification: {
+          emailId: 'email-1',
+          decisionExpiresAt: '2026-11-30T12:00:00.000Z'
+        }
+      });
+
+      await repo.save(incident);
+
+      const reloaded = await new FileIncidentRepository(tempFile).findById('inc-repo-expiry');
+      expect(reloaded?.notification?.decisionExpiresAt).toBe('2026-11-30T12:00:00.000Z');
     });
   });
 
@@ -614,5 +697,18 @@ describe('Adapters Unit Tests', () => {
         'Target app chaos reset failed with status 500'
       );
     });
+  });
+});
+
+describe('resolveMcpTimeoutMs', () => {
+  it.each([
+    ['unset', undefined, 30_000],
+    ['blank', '', 30_000],
+    ['a positive value', '45000', 45_000],
+    ['zero', '0', 30_000],
+    ['a negative value', '-5', 30_000],
+    ['a non-numeric value', 'soon', 30_000]
+  ])('should resolve %s to a usable MCP deadline', (_label, raw, expected) => {
+    expect(resolveMcpTimeoutMs(raw)).toBe(expected);
   });
 });

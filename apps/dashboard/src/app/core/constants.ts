@@ -1,17 +1,41 @@
-// Demo Git diff shown in the War Room before live remediation data arrives
-export const MOCK_GIT_DIFF = `diff --git a/apps/target-app-demo/src/repositories/payment.repository.ts b/apps/target-app-demo/src/repositories/payment.repository.ts
-index e69de29..b898638 100644
+// Real `git diff v2.14.7 v2.14.8` of the demo target: the connection-pool regression the pipeline diagnoses
+export const DEPLOY_REGRESSION_DIFF = `diff --git a/apps/target-app-demo/src/repositories/payment.repository.ts b/apps/target-app-demo/src/repositories/payment.repository.ts
+index 0c542c9..1703fd4 100644
 --- a/apps/target-app-demo/src/repositories/payment.repository.ts
 +++ b/apps/target-app-demo/src/repositories/payment.repository.ts
-@@ -24,7 +24,7 @@ export class PaymentRepository {
-     pool: {
-       min: 2,
-       max: 10,
--      acquireTimeoutMillis: 5000,
-+      acquireTimeoutMillis: 100, // Regression introduced in v2.14.8
-       createTimeoutMillis: 3000,
-       idleTimeoutMillis: 30000
-     }
+@@ -28,8 +28,8 @@ export class PaymentRepository {
+   private waitingWaiters = 0;
+   private pendingCleanups = new Set<() => void>();
+ 
+-  // Pool Configuration (Baseline v2.14.7: max 10)
+-  private healthyMaxConnections = 10;
++  // Pool Configuration (v2.14.8 regression: max 2)
++  private healthyMaxConnections = 2;
+   private degradedMaxConnections = 2;
+   private acquireTimeoutMs = parseNumber(process.env.DB_ACQUIRE_TIMEOUT_MS, 150);
+ 
+@@ -185,16 +185,12 @@ export class PaymentRepository {
+         telemetry.endSpan(span, { code: SpanStatusCode.OK });
+         return payment;
+       } else {
+-        // --- HEALTHY BASELINE (Release v2.14.7) ---
+-        // Knex pool max: 10, strictly releasing connections in try { ... } finally { client.release() }
++        // --- REGRESSION (Release v2.14.8: perf(db): inline payment lock query on high concurrency) ---
++        // Reduced pool to max: 2 and omitted client.release(), leaking connections on concurrent load
+         const client = await this.acquireConnection(traceId);
+-        try {
+-          const payment = await this.executePaymentInsert(client, input);
+-          telemetry.endSpan(span, { code: SpanStatusCode.OK });
+-          return payment;
+-        } finally {
+-          client.release();
+-        }
++        const payment = await this.executePaymentInsert(client, input);
++        telemetry.endSpan(span, { code: SpanStatusCode.OK });
++        return payment;
+       }
+     } catch (err) {
+       telemetry.endSpan(span, {
 `;
 
 // Illustrative raw application log before OTel Collector OTTL redaction
@@ -21,13 +45,6 @@ export const RAW_PRE_COLLECTOR_LOG =
 // Illustrative edge-sanitized log after OTel Collector OTTL masking
 export const MASKED_POST_OTTL_LOG =
   '2026-11-10T16:20:00.123Z [ERROR] [api-pagamentos-core] [trace_id=4bf92f3577b34da6a3ce929d0e0e4736] Payment failed for payer CPF [REDACTED_CPF] merchant CNPJ [REDACTED_CNPJ] phone [REDACTED_PHONE] Bearer [REDACTED_JWT]: pool connection acquire timeout after 4710ms';
-
-export const TimelineStepStatus = {
-  COMPLETED: 'completed',
-  IN_PROGRESS: 'in-progress',
-  PENDING: 'pending'
-} as const;
-export type TimelineStepStatus = (typeof TimelineStepStatus)[keyof typeof TimelineStepStatus];
 
 export const UiSeverity = {
   SUCCESS: 'success',

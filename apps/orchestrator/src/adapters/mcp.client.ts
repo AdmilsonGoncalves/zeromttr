@@ -169,6 +169,17 @@ function normalizeMcpUrl(rawUrl: string): string {
 /**
  * Streamable HTTP JSON-RPC client invoking the 8 MCP server tools behind ToolsPort.
  */
+const DEFAULT_MCP_TIMEOUT_MS = 30_000;
+
+/**
+ * Resolves the per-call MCP deadline; zero, negative or non-numeric values fall back to the default, since
+ * `AbortSignal.timeout` would abort every call at once (0) or throw (negative).
+ */
+export function resolveMcpTimeoutMs(rawValue?: string): number {
+  const configured = parseNumber(rawValue, DEFAULT_MCP_TIMEOUT_MS);
+  return configured > 0 ? configured : DEFAULT_MCP_TIMEOUT_MS;
+}
+
 export class McpClientAdapter implements ToolsPort {
   private readonly baseUrl: string;
   private readonly authToken: string;
@@ -213,7 +224,7 @@ export class McpClientAdapter implements ToolsPort {
   }
 
   private async callTool(name: string, args: unknown): Promise<Record<string, unknown>> {
-    const timeoutMs = parseNumber(process.env.MCP_TIMEOUT_MS, 30_000);
+    const timeoutMs = resolveMcpTimeoutMs(process.env.MCP_TIMEOUT_MS);
     const response = await fetch(this.baseUrl, {
       method: 'POST',
       headers: {

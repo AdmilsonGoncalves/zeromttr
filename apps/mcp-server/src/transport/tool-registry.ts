@@ -262,13 +262,6 @@ export class ToolRegistry {
   }
 
   /**
-   * Retrieves a registered tool definition by name.
-   */
-  getTool(name: string): McpToolDefinition | undefined {
-    return this.tools.get(name);
-  }
-
-  /**
    * Returns MCP-formatted metadata and JSON schemas for all registered tools.
    */
   listTools(): Array<{ name: string; description: string; inputSchema: Record<string, unknown> }> {

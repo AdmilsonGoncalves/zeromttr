@@ -8,6 +8,7 @@ export enum LogLevel {
 export enum OrchestratorLogEvent {
   ORCHESTRATOR_INITIALIZED = 'orchestrator_initialized',
   INCIDENT_STORE_LOAD_FAILED = 'incident_store_load_failed',
+  INCIDENTS_RECONCILED_ON_BOOT = 'incidents_reconciled_on_boot',
   INCIDENT_STORE_SAVE_FAILED = 'incident_store_save_failed',
   TRACE_ANALYSIS_FAILED = 'trace_analysis_failed',
   GRAFANA_ANNOTATION_FAILED = 'grafana_annotation_failed',

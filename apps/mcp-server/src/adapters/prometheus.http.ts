@@ -2,6 +2,7 @@ import type { MetricsPort, PromqlQueryInput, MetricsQueryResult } from '../ports
 import type { RawPromSeries } from '../domain/summarize-series.js';
 import { diffInSeconds, isArray, safeJsonParse } from '@zeromttr/utils';
 import { CONTENT_TYPE, HTTP_HEADERS, buildUrl, isHttpSuccess } from '@zeromttr/utils/http';
+import { outboundTimeoutSignal } from './outbound-timeout.js';
 
 export interface PrometheusAdapterConfig {
   baseUrl: string;
@@ -28,8 +29,8 @@ export class PrometheusHttpAdapter implements MetricsPort {
       step: input.step || defaultStep
     });
     const response = await fetch(url, {
-      headers: { [HTTP_HEADERS.ACCEPT]: CONTENT_TYPE.JSON },
-      signal: AbortSignal.timeout(this.config.timeoutMs || 10_000)
+      signal: outboundTimeoutSignal(this.config.timeoutMs),
+      headers: { [HTTP_HEADERS.ACCEPT]: CONTENT_TYPE.JSON }
     });
 
     if (!isHttpSuccess(response.status)) {

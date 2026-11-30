@@ -265,7 +265,6 @@ describe('WarRoomComponent', () => {
     expect(incidentService.signalsRatio()).toBe('4/4');
     expect(incidentService.reasoningSource()).toBe('llm');
     expect(incidentService.isPiiPassed()).toBe(true);
-    expect(incidentService.timelineSteps()).toHaveLength(8);
   });
 
   it('should compose pure header, notices, timeline, telemetry, and KPIs as decoupled siblings', () => {

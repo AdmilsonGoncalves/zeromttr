@@ -12,6 +12,7 @@ import {
 import { IncidentService } from '../../src/app/core/incident.service.js';
 import { createMockServer, type MockServer } from '../../mock-server/server.js';
 import { MOCK_INCIDENT } from '../../mock-server/mock-data.js';
+import { installFakeEventSource } from '../helpers/fake-event-source.helper.js';
 
 describe('IncidentService', () => {
   let server: MockServer;
@@ -37,9 +38,6 @@ describe('IncidentService', () => {
     expect(service.estimatedTokensSaved()).toBe(0);
     expect(service.evidenceCoveragePercent()).toBe(0);
     expect(service.signalsRatio()).toBe('0/4');
-    const idleSteps = service.timelineSteps();
-    expect(idleSteps).toHaveLength(8);
-    expect(idleSteps.every((step) => step.status === 'pending')).toBe(true);
   });
 
   it('should calculate computed signals when incident detail is loaded', () => {
@@ -53,13 +51,6 @@ describe('IncidentService', () => {
     expect(service.reasoningSource()).toBe(ReasoningProvider.LLM);
     expect(service.isPiiPassed()).toBe(true);
     expect(service.leakedPatternsCount()).toBe(0);
-
-    const steps = service.timelineSteps();
-    expect(steps).toHaveLength(8);
-    // Since mock incident is in NOTIFIED state, all 8 steps are completed
-    for (const step of steps) {
-      expect(step.status).toBe('completed');
-    }
   });
 
   it('should toggle active mode and demo key and persist key in localStorage when available', () => {
@@ -147,7 +138,109 @@ describe('IncidentService', () => {
     expect(service.currentIncident()?.state).toBe(IncidentState.RESOLVED);
   });
 
-  it('should submit HMAC decision and update decisionStatus', async () => {
+  it('should send a single simulate-decision request when it is triggered twice in a row', async () => {
+    const service = new IncidentService();
+    await service.fetchIncidents(baseUrl);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    const first = service.simulateDecision(DecisionAction.APPROVE, baseUrl);
+    expect(service.isSimulatingDecision()).toBe(true);
+    const second = service.simulateDecision(DecisionAction.APPROVE, baseUrl);
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+
+    const simulateCalls = fetchSpy.mock.calls.filter(([url]) =>
+      String(url).endsWith('/api/demo/simulate-decision')
+    );
+    expect(simulateCalls).toHaveLength(1);
+    expect(firstResult.ok).toBe(true);
+    expect(secondResult).toBe(firstResult);
+    expect(simulateCalls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    expect(service.isSimulatingDecision()).toBe(false);
+    fetchSpy.mockRestore();
+  });
+
+  it('should ignore a stale target status response that arrives after a newer one', async () => {
+    const service = new IncidentService();
+    const statusResponse = (status: TargetHealthStatus) =>
+      new Response(JSON.stringify({ service: 'api-pagamentos-core', status }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    let releaseStale: (res: Response) => void = () => undefined;
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            releaseStale = resolve;
+          })
+      )
+      .mockResolvedValueOnce(statusResponse(TargetHealthStatus.DEGRADED));
+
+    const stale = service.fetchTargetStatus(baseUrl);
+    await service.fetchTargetStatus(baseUrl);
+    releaseStale(statusResponse(TargetHealthStatus.HEALTHY));
+    await stale;
+
+    expect(service.targetStatus()?.status).toBe(TargetHealthStatus.DEGRADED);
+    fetchSpy.mockRestore();
+  });
+
+  it('should ignore an error from a stale target status request that fails after a newer one succeeded', async () => {
+    const service = new IncidentService();
+    let failStale: (err: Error) => void = () => undefined;
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((_resolve, reject) => {
+            failStale = reject;
+          })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ service: 'api-pagamentos-core', status: 'HEALTHY' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        })
+      );
+
+    const stale = service.fetchTargetStatus(baseUrl);
+    await service.fetchTargetStatus(baseUrl);
+    failStale(new Error('The operation was aborted due to timeout'));
+    await stale;
+
+    expect(service.targetStatus()?.status).toBe('HEALTHY');
+    fetchSpy.mockRestore();
+  });
+
+  it('should skip a polling tick while the previous target status poll is still pending', async () => {
+    vi.useFakeTimers();
+    const service = new IncidentService();
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation((input) =>
+        String(input).endsWith('/api/target/status')
+          ? new Promise<Response>(() => undefined)
+          : Promise.resolve(new Response('{}', { status: 200 }))
+      );
+
+    try {
+      service.startTargetStatusPolling(baseUrl, 1000);
+      await vi.advanceTimersByTimeAsync(3500);
+
+      const statusCalls = fetchSpy.mock.calls.filter(([url]) =>
+        String(url).endsWith('/api/target/status')
+      );
+      expect(statusCalls).toHaveLength(1);
+      expect(statusCalls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    } finally {
+      service.stopTargetStatusPolling();
+      fetchSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('should submit HMAC decision and record the response status', async () => {
     const service = new IncidentService();
     const validExp = Math.floor(Date.now() / 1000) + 3600;
 
@@ -162,7 +255,8 @@ describe('IncidentService', () => {
     );
 
     expect(ok).toBe(true);
-    expect(service.decisionStatus()).toBe('success');
+    expect(service.decisionStatusCode()).toBe(200);
+    expect(service.decisionError()).toBeNull();
   });
 
   it('should return structured error details when triggerChaos receives 403 Forbidden', async () => {
@@ -920,7 +1014,7 @@ describe('IncidentService', () => {
     fetchSpy.mockRestore();
   });
 
-  it('should expose targetServiceName targetCapabilities and targetSaturation signals', async () => {
+  it('should expose the target service name and record saturation in the telemetry history', async () => {
     const service = new IncidentService();
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
@@ -953,16 +1047,6 @@ describe('IncidentService', () => {
     await service.fetchTargetStatus('http://localhost:8080');
 
     expect(service.targetServiceName()).toBe('billing-worker');
-    expect(service.targetCapabilities()).toEqual({
-      chaosSimulation: false,
-      healthyTrafficToggle: true
-    });
-    expect(service.targetSaturation()).toEqual({
-      resourceLabel: 'Worker Queue',
-      active: 5,
-      waiting: 1,
-      max: 16
-    });
     expect(service.telemetryHistory()[0]?.saturationResourceLabel).toBe('Worker Queue');
 
     fetchSpy.mockResolvedValueOnce(
@@ -988,7 +1072,6 @@ describe('IncidentService', () => {
     );
 
     await service.fetchTargetStatus('http://localhost:8080');
-    expect(service.targetSaturation()).toBeNull();
     expect(service.telemetryHistory()[1]?.saturationResourceLabel).toBeUndefined();
 
     fetchSpy.mockRestore();
@@ -1217,7 +1300,6 @@ describe('IncidentService', () => {
 
       expect(service.awaitingIncidentStart()).toBe(false);
       expect(service.liveWaitSeconds()).toBe(0);
-      expect(service.lastSuppressedAlert()).toEqual(suppressedPayload);
       expect(suppressedSpy).toHaveBeenCalledWith(suppressedPayload);
 
       // LLM connection failure SSE event notifies registered listeners and updates signal
@@ -1235,7 +1317,6 @@ describe('IncidentService', () => {
       for (const handler of llmHandlers) {
         handler({ data: JSON.stringify(llmFailedPayload) } as MessageEvent);
       }
-      expect(service.lastLlmFailure()).toEqual(llmFailedPayload);
       expect(llmFailedSpy).toHaveBeenCalledWith(llmFailedPayload);
 
       unsubLlm();
@@ -1244,6 +1325,661 @@ describe('IncidentService', () => {
       service.disconnectSse();
       fetchSpy.mockRestore();
       globalThis.EventSource = originalEventSource;
+    }
+  });
+
+  it.each([
+    [IncidentState.FAILED, false],
+    [IncidentState.RESOLVED, false],
+    [IncidentState.REJECTED, false],
+    [IncidentState.INVESTIGATING, true]
+  ])(
+    'should only switch to another incident from a transition SSE when it moves to a non-terminal state (%s)',
+    (toState, expectsHydration) => {
+      const sse = installFakeEventSource();
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockImplementation(async () => new Response('{}', { status: 200 }));
+
+      const service = new IncidentService();
+      try {
+        service.connectSse('http://localhost:8080');
+        service.currentIncident.set({
+          ...JSON.parse(JSON.stringify(MOCK_INCIDENT)),
+          id: 'inc-current-viewed'
+        });
+
+        sse.emit(IncidentEventType.TRANSITION, {
+          incidentId: 'inc-other-old',
+          from: IncidentState.REMEDIATING,
+          to: toState,
+          at: '2026-11-29T20:00:00.000Z',
+          reason: 'Demo reset by operator'
+        });
+
+        const otherIncidentFetches = fetchSpy.mock.calls.filter(([url]) =>
+          String(url).endsWith('/api/incidents/inc-other-old')
+        );
+        expect(otherIncidentFetches.length > 0).toBe(expectsHydration);
+        expect(service.currentIncident()?.id).toBe('inc-current-viewed');
+      } finally {
+        service.disconnectSse();
+        fetchSpy.mockRestore();
+        sse.restore();
+      }
+    }
+  );
+
+  it('should hydrate again when an incident still being hydrated reaches a terminal state', () => {
+    const sse = installFakeEventSource();
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(() => new Promise<Response>(() => undefined));
+    const dispatchTransition = (from: IncidentState, to: IncidentState) => {
+      sse.emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-missed-new',
+        from,
+        to,
+        at: '2026-11-29T21:00:00.000Z'
+      });
+    };
+
+    const service = new IncidentService();
+    try {
+      service.connectSse('http://localhost:8080');
+      service.currentIncident.set({
+        ...JSON.parse(JSON.stringify(MOCK_INCIDENT)),
+        id: 'inc-current-viewed'
+      });
+
+      dispatchTransition(IncidentState.RECEIVED, IncidentState.INVESTIGATING);
+      dispatchTransition(IncidentState.INVESTIGATING, IncidentState.FAILED);
+
+      const missedFetches = fetchSpy.mock.calls.filter(([url]) =>
+        String(url).endsWith('/api/incidents/inc-missed-new')
+      );
+      expect(missedFetches).toHaveLength(2);
+    } finally {
+      service.disconnectSse();
+      fetchSpy.mockRestore();
+      sse.restore();
+    }
+  });
+
+  it('should keep hydrating an incident when an older of two pending fetches settles first', async () => {
+    const sse = installFakeEventSource();
+    const pending: Array<(res: Response) => void> = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          pending.push(resolve);
+        })
+    );
+    const { emit } = sse;
+    const fetchesOf = (id: string) =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).endsWith(`/api/incidents/${id}`)).length;
+
+    const service = new IncidentService();
+    try {
+      service.connectSse('http://localhost:8080');
+      service.currentIncident.set({
+        ...JSON.parse(JSON.stringify(MOCK_INCIDENT)),
+        id: 'inc-current-viewed'
+      });
+      const at = '2026-11-29T21:00:00.000Z';
+      emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-missed',
+        from: IncidentState.RECEIVED,
+        to: IncidentState.INVESTIGATING,
+        at
+      });
+      emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-missed',
+        from: IncidentState.INVESTIGATING,
+        to: IncidentState.ENRICHING,
+        at
+      });
+      expect(fetchesOf('inc-missed')).toBe(2);
+
+      pending[0]?.(new Response('{}', { status: 503 }));
+      await vi.waitFor(() => expect(pending.length).toBeGreaterThanOrEqual(2));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-missed',
+        from: IncidentState.ENRICHING,
+        to: IncidentState.FAILED,
+        at
+      });
+
+      expect(fetchesOf('inc-missed')).toBe(3);
+    } finally {
+      service.disconnectSse();
+      fetchSpy.mockRestore();
+      sse.restore();
+    }
+  });
+
+  it('should hydrate again when the startup incident reaches a terminal state before its detail arrives', async () => {
+    const sse = installFakeEventSource();
+    const detailResolvers: Array<(res: Response) => void> = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      if (String(input).endsWith('/api/incidents')) {
+        return Promise.resolve(
+          new Response(JSON.stringify([{ ...MOCK_INCIDENT, id: 'inc-startup' }]), { status: 200 })
+        );
+      }
+      return new Promise<Response>((resolve) => {
+        detailResolvers.push(resolve);
+      });
+    });
+    const detailFetches = () =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).endsWith('/api/incidents/inc-startup'))
+        .length;
+
+    const service = new IncidentService();
+    try {
+      service.connectSse('http://localhost:8080');
+      const startup = service.fetchIncidents('http://localhost:8080');
+      await vi.waitFor(() => expect(detailFetches()).toBe(1));
+
+      sse.emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-startup',
+        from: IncidentState.INVESTIGATING,
+        to: IncidentState.FAILED,
+        at: '2026-11-29T21:00:00.000Z'
+      });
+      expect(detailFetches()).toBe(2);
+
+      const failedDetail = { ...MOCK_INCIDENT, id: 'inc-startup', state: IncidentState.FAILED };
+      for (const resolve of detailResolvers) {
+        resolve(new Response(JSON.stringify(failedDetail), { status: 200 }));
+      }
+      await startup;
+      await vi.waitFor(() => expect(service.currentIncident()?.state).toBe(IncidentState.FAILED));
+      expect(service.currentIncident()?.id).toBe('inc-startup');
+    } finally {
+      service.disconnectSse();
+      fetchSpy.mockRestore();
+      sse.restore();
+    }
+  });
+
+  it('should not revive an abandoned startup fetch after a reset that cleared the selection', async () => {
+    const sse = installFakeEventSource();
+    const detailResolvers: Array<(res: Response) => void> = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith('/api/incidents')) {
+        return Promise.resolve(
+          new Response(JSON.stringify([{ ...MOCK_INCIDENT, id: 'inc-startup' }]), { status: 200 })
+        );
+      }
+      if (url.endsWith('/api/incidents/inc-startup')) {
+        return new Promise<Response>((resolve) => {
+          detailResolvers.push(resolve);
+        });
+      }
+      if (url.endsWith('/api/demo/reset')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ status: 'reset_completed' }), { status: 202 })
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ status: TargetHealthStatus.HEALTHY }), { status: 200 })
+      );
+    });
+    const detailFetches = () =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).endsWith('/api/incidents/inc-startup'))
+        .length;
+
+    const service = new IncidentService();
+    try {
+      service.connectSse('http://localhost:8080');
+      const startup = service.fetchIncidents('http://localhost:8080');
+      await vi.waitFor(() => expect(detailFetches()).toBe(1));
+
+      await service.resetChaos('http://localhost:8080', true);
+      sse.emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-startup',
+        from: IncidentState.INVESTIGATING,
+        to: IncidentState.FAILED,
+        at: '2026-11-29T21:00:00.000Z'
+      });
+
+      expect(detailFetches()).toBe(1);
+      const failedDetail = { ...MOCK_INCIDENT, id: 'inc-startup', state: IncidentState.FAILED };
+      for (const resolve of detailResolvers) {
+        resolve(new Response(JSON.stringify(failedDetail), { status: 200 }));
+      }
+      await startup;
+      expect(service.currentIncident()).toBeNull();
+    } finally {
+      service.disconnectSse();
+      fetchSpy.mockRestore();
+      sse.restore();
+    }
+  });
+
+  it('should not let a pending startup fetch re-select its incident after a new simulation starts', async () => {
+    const sse = installFakeEventSource();
+    const detailResolvers: Array<(res: Response) => void> = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith('/api/incidents')) {
+        return Promise.resolve(
+          new Response(JSON.stringify([{ ...MOCK_INCIDENT, id: 'inc-startup' }]), { status: 200 })
+        );
+      }
+      if (url.endsWith('/api/incidents/inc-startup')) {
+        return new Promise<Response>((resolve) => {
+          detailResolvers.push(resolve);
+        });
+      }
+      if (url.endsWith('/api/demo/chaos')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ status: 'chaos_triggered' }), { status: 202 })
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ status: TargetHealthStatus.HEALTHY }), { status: 200 })
+      );
+    });
+    const detailFetches = () =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).endsWith('/api/incidents/inc-startup'))
+        .length;
+
+    const service = new IncidentService();
+    try {
+      service.connectSse('http://localhost:8080');
+      const startup = service.fetchIncidents('http://localhost:8080');
+      await vi.waitFor(() => expect(detailFetches()).toBe(1));
+
+      const result = await service.triggerChaos('http://localhost:8080');
+      expect(result.ok).toBe(true);
+      sse.emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-startup',
+        from: IncidentState.INVESTIGATING,
+        to: IncidentState.FAILED,
+        at: '2026-11-29T21:00:00.000Z'
+      });
+
+      expect(detailFetches()).toBe(1);
+      for (const resolve of detailResolvers) {
+        resolve(
+          new Response(JSON.stringify({ ...MOCK_INCIDENT, id: 'inc-startup' }), { status: 200 })
+        );
+      }
+      await startup;
+      expect(service.currentIncident()).toBeNull();
+      expect(service.awaitingIncidentStart()).toBe(true);
+    } finally {
+      service.disconnectSse();
+      fetchSpy.mockRestore();
+      sse.restore();
+    }
+  });
+
+  it('should retry the hydration on a terminal transition after the previous detail fetch failed', async () => {
+    const sse = installFakeEventSource();
+    const detailResolvers: Array<(res: Response) => void> = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          detailResolvers.push(resolve);
+        })
+    );
+    const fetchesOf = (id: string) =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).endsWith(`/api/incidents/${id}`)).length;
+    const at = '2026-11-29T21:00:00.000Z';
+
+    const service = new IncidentService();
+    try {
+      service.connectSse('http://localhost:8080');
+      sse.emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-missed',
+        from: IncidentState.RECEIVED,
+        to: IncidentState.INVESTIGATING,
+        at
+      });
+      expect(fetchesOf('inc-missed')).toBe(1);
+
+      detailResolvers[0]?.(new Response('{}', { status: 503 }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      sse.emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-missed',
+        from: IncidentState.INVESTIGATING,
+        to: IncidentState.FAILED,
+        at
+      });
+
+      expect(fetchesOf('inc-missed')).toBe(2);
+    } finally {
+      service.disconnectSse();
+      fetchSpy.mockRestore();
+      sse.restore();
+    }
+  });
+
+  it('should apply an SSE event once after reconnecting', () => {
+    const sse = installFakeEventSource();
+    const service = new IncidentService();
+    try {
+      service.connectSse('http://localhost:8080');
+      service.connectSse('http://localhost:8080');
+      service.currentIncident.set(JSON.parse(JSON.stringify(MOCK_INCIDENT)));
+      const before = service.currentIncident()?.transitions.length ?? 0;
+
+      sse.emit(IncidentEventType.TRANSITION, {
+        incidentId: MOCK_INCIDENT.id,
+        from: IncidentState.NOTIFIED,
+        to: IncidentState.RESOLVED,
+        at: '2026-11-29T21:00:00.000Z'
+      });
+
+      expect(service.currentIncident()?.transitions.length).toBe(before + 1);
+    } finally {
+      service.disconnectSse();
+      sse.restore();
+    }
+  });
+
+  it('should retry the hydration on a terminal transition after an event invalidated the detail response', async () => {
+    const sse = installFakeEventSource();
+    const detailResolvers: Array<(res: Response) => void> = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          detailResolvers.push(resolve);
+        })
+    );
+    const fetchesOf = (id: string) =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).endsWith(`/api/incidents/${id}`)).length;
+    const at = '2026-11-29T21:00:00.000Z';
+
+    const service = new IncidentService();
+    try {
+      service.connectSse('http://localhost:8080');
+      service.currentIncident.set({
+        ...JSON.parse(JSON.stringify(MOCK_INCIDENT)),
+        id: 'inc-current-viewed'
+      });
+      sse.emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-missed',
+        from: IncidentState.RECEIVED,
+        to: IncidentState.INVESTIGATING,
+        at
+      });
+      sse.emit(IncidentEventType.FINOPS, { incidentId: 'inc-missed' });
+      detailResolvers[0]?.(
+        new Response(JSON.stringify({ ...MOCK_INCIDENT, id: 'inc-missed' }), { status: 200 })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      sse.emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-missed',
+        from: IncidentState.INVESTIGATING,
+        to: IncidentState.FAILED,
+        at
+      });
+
+      expect(fetchesOf('inc-missed')).toBe(2);
+    } finally {
+      service.disconnectSse();
+      fetchSpy.mockRestore();
+      sse.restore();
+    }
+  });
+
+  it('should not let a terminal transition replace the incident a later hydration selected', async () => {
+    const sse = installFakeEventSource();
+    const detailResolvers = new Map<string, (res: Response) => void>();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const id = String(input).split('/').pop() ?? '';
+      return new Promise<Response>((resolve) => {
+        detailResolvers.set(id, resolve);
+      });
+    });
+    const fetchesOf = (id: string) =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).endsWith(`/api/incidents/${id}`)).length;
+    const at = '2026-11-29T21:00:00.000Z';
+
+    const service = new IncidentService();
+    try {
+      service.connectSse('http://localhost:8080');
+      service.currentIncident.set({
+        ...JSON.parse(JSON.stringify(MOCK_INCIDENT)),
+        id: 'inc-current-viewed'
+      });
+      for (const incidentId of ['inc-a', 'inc-b']) {
+        sse.emit(IncidentEventType.TRANSITION, {
+          incidentId,
+          from: IncidentState.RECEIVED,
+          to: IncidentState.INVESTIGATING,
+          at
+        });
+      }
+      detailResolvers.get('inc-b')?.(
+        new Response(JSON.stringify({ ...MOCK_INCIDENT, id: 'inc-b' }), { status: 200 })
+      );
+      await vi.waitFor(() => expect(service.currentIncident()?.id).toBe('inc-b'));
+
+      sse.emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-a',
+        from: IncidentState.INVESTIGATING,
+        to: IncidentState.FAILED,
+        at
+      });
+
+      expect(fetchesOf('inc-a')).toBe(1);
+      expect(service.currentIncident()?.id).toBe('inc-b');
+    } finally {
+      service.disconnectSse();
+      fetchSpy.mockRestore();
+      sse.restore();
+    }
+  });
+
+  it('should ignore a startup incident list that a clearing reset has overtaken', async () => {
+    let resolveList: (res: Response) => void = () => undefined;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith('/api/incidents')) {
+        return new Promise<Response>((resolve) => {
+          resolveList = resolve;
+        });
+      }
+      if (url.endsWith('/api/demo/reset')) {
+        return Promise.resolve(new Response('{}', { status: 202 }));
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ ...MOCK_INCIDENT, id: 'inc-startup' }), { status: 200 })
+      );
+    });
+    const detailFetches = () =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).endsWith('/api/incidents/inc-startup'))
+        .length;
+
+    const service = new IncidentService();
+    try {
+      const startup = service.fetchIncidents('http://localhost:8080');
+      await vi.waitFor(() => expect(typeof resolveList).toBe('function'));
+      await service.resetChaos('http://localhost:8080', true);
+
+      resolveList(
+        new Response(JSON.stringify([{ ...MOCK_INCIDENT, id: 'inc-startup' }]), { status: 200 })
+      );
+      await startup;
+
+      expect(detailFetches()).toBe(0);
+      expect(service.currentIncident()).toBeNull();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('should not answer a different pending decision with the result of the first one', async () => {
+    const service = new IncidentService();
+    await service.fetchIncidents(baseUrl);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    const approve = service.simulateDecision(DecisionAction.APPROVE, baseUrl);
+    const reject = await service.simulateDecision(DecisionAction.REJECT, baseUrl);
+    const approved = await approve;
+
+    const simulateCalls = fetchSpy.mock.calls.filter(([url]) =>
+      String(url).endsWith('/api/demo/simulate-decision')
+    );
+    expect(simulateCalls).toHaveLength(1);
+    expect(approved.ok).toBe(true);
+    expect(reject.ok).toBe(false);
+    expect(reject.error).toContain('already in progress');
+    fetchSpy.mockRestore();
+  });
+
+  it('should keep a newer hydration pending when a fetch from before an incident takeover settles', async () => {
+    const sse = installFakeEventSource();
+    const detailResolvers: Array<(res: Response) => void> = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          detailResolvers.push(resolve);
+        })
+    );
+    const fetchesOf = (id: string) =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).endsWith(`/api/incidents/${id}`)).length;
+    const at = '2026-11-29T21:00:00.000Z';
+
+    const service = new IncidentService();
+    try {
+      service.connectSse('http://localhost:8080');
+      service.currentIncident.set({
+        ...JSON.parse(JSON.stringify(MOCK_INCIDENT)),
+        id: 'inc-current-viewed'
+      });
+      sse.emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-missed',
+        from: IncidentState.RECEIVED,
+        to: IncidentState.INVESTIGATING,
+        at
+      });
+      sse.emit(IncidentEventType.CREATED, {
+        incidentId: 'inc-takeover',
+        service: 'api-pagamentos-core',
+        severity: 'critical',
+        mode: IncidentExecutionMode.REPLAY,
+        at
+      });
+      sse.emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-missed',
+        from: IncidentState.INVESTIGATING,
+        to: IncidentState.ENRICHING,
+        at
+      });
+      expect(fetchesOf('inc-missed')).toBe(2);
+
+      detailResolvers[0]?.(new Response('{}', { status: 503 }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      sse.emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-missed',
+        from: IncidentState.ENRICHING,
+        to: IncidentState.FAILED,
+        at
+      });
+
+      expect(fetchesOf('inc-missed')).toBe(3);
+    } finally {
+      service.disconnectSse();
+      fetchSpy.mockRestore();
+      sse.restore();
+    }
+  });
+
+  it('should not let a terminal transition of an abandoned hydration replace a newly created incident', () => {
+    const sse = installFakeEventSource();
+    const pending: Array<(res: Response) => void> = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          pending.push(resolve);
+        })
+    );
+    const { emit } = sse;
+    const fetchesOf = (id: string) =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).endsWith(`/api/incidents/${id}`)).length;
+
+    const service = new IncidentService();
+    try {
+      service.connectSse('http://localhost:8080');
+      const at = '2026-11-29T21:00:00.000Z';
+      emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-abandoned',
+        from: IncidentState.RECEIVED,
+        to: IncidentState.INVESTIGATING,
+        at
+      });
+      emit(IncidentEventType.CREATED, {
+        incidentId: 'inc-newer',
+        service: 'api-pagamentos-core',
+        severity: 'critical',
+        mode: 'replay',
+        at
+      });
+      emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-abandoned',
+        from: IncidentState.INVESTIGATING,
+        to: IncidentState.FAILED,
+        at
+      });
+
+      expect(fetchesOf('inc-abandoned')).toBe(1);
+      expect(service.currentIncident()?.id).toBe('inc-newer');
+    } finally {
+      service.disconnectSse();
+      fetchSpy.mockRestore();
+      sse.restore();
+    }
+  });
+
+  it('should keep the staged FSM animation of the viewed incident when another incident fails', () => {
+    vi.useFakeTimers();
+    const sse = installFakeEventSource();
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response('{}', { status: 200 }));
+    const dispatchTransition = (incidentId: string, from: IncidentState, to: IncidentState) => {
+      sse.emit(IncidentEventType.TRANSITION, {
+        incidentId,
+        from,
+        to,
+        at: '2026-11-29T20:00:00.000Z'
+      });
+    };
+
+    const service = new IncidentService();
+    try {
+      service.connectSse('http://localhost:8080');
+      service.currentIncident.set({
+        ...JSON.parse(JSON.stringify(MOCK_INCIDENT)),
+        id: 'inc-current-viewed',
+        state: IncidentState.RECEIVED
+      });
+      dispatchTransition('inc-current-viewed', IncidentState.RECEIVED, IncidentState.INVESTIGATING);
+      dispatchTransition(
+        'inc-current-viewed',
+        IncidentState.INVESTIGATING,
+        IncidentState.ENRICHING
+      );
+      expect(service.displayedFsmState()).toBe(IncidentState.INVESTIGATING);
+
+      dispatchTransition('inc-other-old', IncidentState.REMEDIATING, IncidentState.FAILED);
+
+      expect(service.displayedFsmState()).toBe(IncidentState.INVESTIGATING);
+      expect(service.currentIncident()?.state).toBe(IncidentState.ENRICHING);
+    } finally {
+      service.disconnectSse();
+      fetchSpy.mockRestore();
+      sse.restore();
+      vi.useRealTimers();
     }
   });
 
@@ -1307,13 +2043,10 @@ describe('IncidentService', () => {
       emit(IncidentEventType.ALERT_SUPPRESSED, { ...validPayload, service: 'other-service' });
       expect(suppressedSpy).not.toHaveBeenCalled();
       expect(llmFailedSpy).not.toHaveBeenCalled();
-      expect(service.lastSuppressedAlert()).toBeNull();
-      expect(service.lastLlmFailure()).toBeNull();
 
       emit(IncidentEventType.ALERT_SUPPRESSED, validPayload);
       emit(IncidentEventType.ALERT_SUPPRESSED, { ...validPayload, remainingSeconds: 360 });
       expect(suppressedSpy).toHaveBeenCalledTimes(1);
-      expect(service.lastSuppressedAlert()?.remainingSeconds).toBe(360);
 
       const validLlmPayload = {
         incidentId: 'inc-llm',
@@ -1324,7 +2057,6 @@ describe('IncidentService', () => {
       };
       emit(IncidentEventType.LLM_FAILED, { ...validLlmPayload, service: 'other-service' });
       expect(llmFailedSpy).not.toHaveBeenCalled();
-      expect(service.lastLlmFailure()).toBeNull();
       emit(IncidentEventType.LLM_FAILED, validLlmPayload);
       expect(llmFailedSpy).toHaveBeenCalledTimes(1);
 

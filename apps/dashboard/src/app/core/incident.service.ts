@@ -6,6 +6,7 @@ import {
   isNonEmptyArray,
   isNonEmptyString,
   isNumber,
+  MAX_TIMER_DELAY_MS,
   percentage,
   round,
   safeJsonParse,
@@ -35,31 +36,13 @@ import {
   type IncidentRemediationEvent,
   IncidentState,
   type IncidentTransitionEvent,
-  ReasoningProvider,
   type ReasoningSource,
   type SimulateDecisionPayload,
-  type TargetCapabilities,
   type TargetSaturation,
   type TargetStatusResponse
 } from './contract.js';
-import {
-  DecisionUiStatus,
-  FsmStageStatus,
-  FsmVirtualState,
-  TimelineStepStatus,
-  UiSeverity
-} from './constants.js';
+import { DashboardApiErrorCode, FsmStageStatus, FsmVirtualState } from './constants.js';
 import type { TranslationDictionary } from './i18n/i18n.service.js';
-
-export interface TimelineStepItem {
-  id: number;
-  titleKey: keyof TranslationDictionary;
-  descKey: keyof TranslationDictionary;
-  status: TimelineStepStatus;
-  icon: string;
-  badge?: string;
-  badgeSeverity?: UiSeverity;
-}
 
 export interface DemoActionResult {
   ok: boolean;
@@ -116,7 +99,15 @@ const MAX_TELEMETRY_HISTORY_POINTS = 45;
 const GRAFANA_ALERT_WAIT_WARNING_SECONDS = 45;
 const HUMAN_SESSION_EXPIRES_IN_HEADER = 'X-Human-Session-Expires-In';
 const HUMAN_SESSION_EXPIRY_MARGIN_SECONDS = 5;
-const MAX_TIMER_DELAY_MS = 2_147_483_647;
+const TERMINAL_INCIDENT_STATES: ReadonlySet<string> = new Set([
+  IncidentState.RESOLVED,
+  IncidentState.REJECTED,
+  IncidentState.FAILED
+]);
+const SIMULATE_DECISION_TIMEOUT_MS = 30_000;
+// A hung status request must not freeze polling, which skips ticks while a poll is pending. Longer than the backend's
+// own target probe (up to ~20 s with the fallback) so an UNREACHABLE answer still arrives.
+const TARGET_STATUS_TIMEOUT_MS = 25_000;
 
 /**
  * Signal-based state manager handling SSE incident streaming, polling, demo triggers, and signed decisions.
@@ -155,21 +146,9 @@ export class IncidentService {
   private readonly liveWaitExceededListeners = new Set<(seconds: number) => void>();
 
   readonly currentIncident = signal<IncidentDetail | null>(null);
-  readonly lastSuppressedAlert = signal<AlertSuppressedEvent | null>(null);
-  readonly lastLlmFailure = signal<IncidentLlmFailedEvent | null>(null);
   readonly targetStatus = signal<TargetStatusResponse | null>(null);
   readonly targetServiceName = computed<string>(() => this.targetStatus()?.service ?? '');
-  readonly targetCapabilities = computed<TargetCapabilities>(
-    () =>
-      this.targetStatus()?.capabilities ?? {
-        chaosSimulation: false,
-        healthyTrafficToggle: false
-      }
-  );
   readonly targetMetrics = computed(() => this.targetStatus()?.metrics ?? null);
-  readonly targetSaturation = computed<TargetSaturation | null>(() =>
-    resolveTargetSaturation(this.targetMetrics())
-  );
   readonly demoModeEnabled = signal<boolean>(false);
   readonly requireDemoKey = signal<boolean>(true);
   readonly telemetryHistory = signal<TelemetryHistoryPoint[]>([]);
@@ -191,14 +170,23 @@ export class IncidentService {
   );
   readonly isSimulating = signal<boolean>(false);
   readonly isResetting = signal<boolean>(false);
+  readonly isSimulatingDecision = signal<boolean>(false);
+  private targetStatusRequestSeq = 0;
+  // Fetch tokens of in-flight detail requests per incident: each request releases only its own token
+  private readonly pendingHydrations = new Map<string, Set<number>>();
+  // Incidents whose latest detail fetch failed: their terminal transition must still retry the hydration
+  private readonly failedHydrations = new Set<string>();
+  private targetStatusPollPending = false;
+  private simulateDecisionInFlight: { key: string; request: Promise<DemoActionResult> } | null =
+    null;
+  // Bumped by every reset that clears the selection, so a list response issued before it is not applied after
+  private selectionResetSeq = 0;
   readonly isTogglingTraffic = signal<boolean>(false);
   readonly awaitingIncidentStart = signal<boolean>(false);
   readonly liveWaitSeconds = signal<number>(0);
   readonly stagedSseState = signal<IncidentState | null>(null);
-  readonly decisionStatus = signal<DecisionUiStatus>(DecisionUiStatus.IDLE);
   readonly decisionStatusCode = signal<number | null>(null);
   readonly decisionError = signal<string | null>(null);
-  readonly loadError = signal<string | null>(null);
 
   readonly displayedFsmState = computed<IncidentState | undefined>(() => {
     const incident = this.currentIncident();
@@ -472,177 +460,6 @@ export class IncidentService {
     return 'fsmHintActive';
   });
 
-  readonly timelineSteps = computed<TimelineStepItem[]>(() => {
-    const incident = this.currentIncident();
-    const state: IncidentState | null = incident?.state ?? null;
-
-    const isDone = (targetStates: IncidentState[]): boolean => {
-      return state !== null && targetStates.includes(state);
-    };
-
-    const isCurrent = (targetState: IncidentState): boolean => {
-      return state !== null && state === targetState;
-    };
-
-    const rca = incident?.rca;
-
-    const steps: TimelineStepItem[] = [
-      {
-        id: 1,
-        titleKey: 'step1Title',
-        descKey: 'step1Desc',
-        status: isDone([
-          IncidentState.RECEIVED,
-          IncidentState.INVESTIGATING,
-          IncidentState.ENRICHING,
-          IncidentState.REMEDIATING,
-          IncidentState.AWAITING_PR,
-          IncidentState.NOTIFIED,
-          IncidentState.RESOLVED,
-          IncidentState.REJECTED
-        ])
-          ? 'completed'
-          : 'pending',
-        icon: 'pi pi-bolt',
-        badge: 'p99 > 2000ms',
-        badgeSeverity: 'danger'
-      },
-      {
-        id: 2,
-        titleKey: 'step2Title',
-        descKey: 'step2Desc',
-        status: isDone([
-          IncidentState.INVESTIGATING,
-          IncidentState.ENRICHING,
-          IncidentState.REMEDIATING,
-          IncidentState.AWAITING_PR,
-          IncidentState.NOTIFIED,
-          IncidentState.RESOLVED,
-          IncidentState.REJECTED
-        ])
-          ? 'completed'
-          : isCurrent(IncidentState.RECEIVED)
-            ? 'in-progress'
-            : 'pending',
-        icon: 'pi pi-chart-line',
-        badge: '+50% (PromQL & Exemplar)',
-        badgeSeverity: 'info'
-      },
-      {
-        id: 3,
-        titleKey: 'step3Title',
-        descKey: 'step3Desc',
-        status: isDone([
-          IncidentState.ENRICHING,
-          IncidentState.REMEDIATING,
-          IncidentState.AWAITING_PR,
-          IncidentState.NOTIFIED,
-          IncidentState.RESOLVED,
-          IncidentState.REJECTED
-        ])
-          ? 'completed'
-          : isCurrent(IncidentState.INVESTIGATING)
-            ? 'in-progress'
-            : 'pending',
-        icon: 'pi pi-clock',
-        badge: '+25% (Tempo Span)',
-        badgeSeverity: 'info'
-      },
-      {
-        id: 4,
-        titleKey: 'step4Title',
-        descKey: 'step4Desc',
-        status: isDone([
-          IncidentState.ENRICHING,
-          IncidentState.REMEDIATING,
-          IncidentState.AWAITING_PR,
-          IncidentState.NOTIFIED,
-          IncidentState.RESOLVED,
-          IncidentState.REJECTED
-        ])
-          ? 'completed'
-          : isCurrent(IncidentState.INVESTIGATING)
-            ? 'in-progress'
-            : 'pending',
-        icon: 'pi pi-shield',
-        badge: 'OTTL Masked',
-        badgeSeverity: 'success'
-      },
-      {
-        id: 5,
-        titleKey: 'step5Title',
-        descKey: 'step5Desc',
-        status: isDone([
-          IncidentState.ENRICHING,
-          IncidentState.REMEDIATING,
-          IncidentState.AWAITING_PR,
-          IncidentState.NOTIFIED,
-          IncidentState.RESOLVED,
-          IncidentState.REJECTED
-        ])
-          ? 'completed'
-          : isCurrent(IncidentState.INVESTIGATING)
-            ? 'in-progress'
-            : 'pending',
-        icon: 'pi pi-github',
-        badge: '4/4 Sinais (100%)',
-        badgeSeverity: 'success'
-      },
-      {
-        id: 6,
-        titleKey: 'step6Title',
-        descKey: 'step6Desc',
-        status: isDone([
-          IncidentState.REMEDIATING,
-          IncidentState.AWAITING_PR,
-          IncidentState.NOTIFIED,
-          IncidentState.RESOLVED,
-          IncidentState.REJECTED
-        ])
-          ? 'completed'
-          : isCurrent(IncidentState.ENRICHING)
-            ? 'in-progress'
-            : 'pending',
-        icon: 'pi pi-lock',
-        badge: rca?.piiGuardAudit.passed ? 'Fail-Closed: 0 Leaked' : 'Fail-Closed: Triggered',
-        badgeSeverity: rca?.piiGuardAudit.passed ? 'success' : 'danger'
-      },
-      {
-        id: 7,
-        titleKey: 'step7Title',
-        descKey: 'step7Desc',
-        status: isDone([
-          IncidentState.AWAITING_PR,
-          IncidentState.NOTIFIED,
-          IncidentState.RESOLVED,
-          IncidentState.REJECTED
-        ])
-          ? 'completed'
-          : isCurrent(IncidentState.REMEDIATING)
-            ? 'in-progress'
-            : 'pending',
-        icon: 'pi pi-code',
-        badge: rca?.reasoningSource === ReasoningProvider.LLM ? 'Gemini LLM' : 'Fallback',
-        badgeSeverity: 'info'
-      },
-      {
-        id: 8,
-        titleKey: 'step8Title',
-        descKey: 'step8Desc',
-        status: isDone([IncidentState.NOTIFIED, IncidentState.RESOLVED, IncidentState.REJECTED])
-          ? 'completed'
-          : isCurrent(IncidentState.AWAITING_PR)
-            ? 'in-progress'
-            : 'pending',
-        icon: 'pi pi-envelope',
-        badge: 'Resend HMAC in #fragment',
-        badgeSeverity: 'contrast'
-      }
-    ];
-
-    return steps;
-  });
-
   /**
    * Updates the active demo execution mode (`live` or `replay`) and persists it for authorized cross-tab restoration.
    */
@@ -888,7 +705,6 @@ export class IncidentService {
     if (isNonEmptyString(targetService) && payload.service !== targetService) {
       return;
     }
-    this.lastLlmFailure.set(payload);
     for (const listener of this.llmFailedListeners) {
       listener(payload);
     }
@@ -901,7 +717,6 @@ export class IncidentService {
     }
 
     const wasAwaitingIncidentStart = this.awaitingIncidentStart();
-    this.lastSuppressedAlert.set(payload);
     if (wasAwaitingIncidentStart) {
       this.awaitingIncidentStart.set(false);
       this.stopLiveWaitTimer();
@@ -946,6 +761,10 @@ export class IncidentService {
     }
 
     this.bumpIncidentGeneration(incidentId);
+    // Events for an incident other than the one on screen must not drive its visual state
+    if (this.currentIncident()?.id !== incidentId) {
+      return false;
+    }
     this.currentIncident.update((curr) => {
       if (!curr || curr.id !== incidentId) {
         return curr;
@@ -960,6 +779,9 @@ export class IncidentService {
     this.stopLiveWaitTimer();
     const current = this.currentIncident();
     if (!current || current.id !== payload.incidentId) {
+      // A newer incident took over the view: earlier hydrations must not pull it back
+      this.pendingHydrations.clear();
+      this.failedHydrations.clear();
       this.activeIncidentFetchToken++;
       this.bumpIncidentGeneration(payload.incidentId);
       this.clearVisualStateQueue();
@@ -977,14 +799,25 @@ export class IncidentService {
   }
 
   private handleTransitionEvent(payload: IncidentTransitionEvent, baseUrl: string): void {
-    const applied = this.patchCurrentIncident(payload.incidentId, baseUrl, true, (curr) => ({
-      ...curr,
-      state: payload.to,
-      transitions: [
-        ...curr.transitions,
-        { from: payload.from, to: payload.to, at: payload.at, reason: payload.reason }
-      ]
-    }));
+    // A terminal transition of another incident (e.g. a demo reset closing stale ones) must not pull the view away
+    // ...unless that incident is still being hydrated: the pending fetch would be discarded and the view left stale
+    const hydrateIfMissing =
+      !TERMINAL_INCIDENT_STATES.has(payload.to) ||
+      this.pendingHydrations.has(payload.incidentId) ||
+      this.failedHydrations.has(payload.incidentId);
+    const applied = this.patchCurrentIncident(
+      payload.incidentId,
+      baseUrl,
+      hydrateIfMissing,
+      (curr) => ({
+        ...curr,
+        state: payload.to,
+        transitions: [
+          ...curr.transitions,
+          { from: payload.from, to: payload.to, at: payload.at, reason: payload.reason }
+        ]
+      })
+    );
     if (applied) {
       this.enqueueVisualState(payload.to);
     }
@@ -1069,19 +902,21 @@ export class IncidentService {
    * Fetches the incident list and loads details for the most recent incident.
    */
   async fetchIncidents(baseUrl = ''): Promise<void> {
+    const resetSeqAtStart = this.selectionResetSeq;
     try {
       const res = await fetch(`${baseUrl}/api/incidents`);
       if (res.ok) {
         const incidents = (await res.json()) as IncidentDetail[];
+        // A reset that cleared the selection meanwhile must not be undone by this older list
+        if (resetSeqAtStart !== this.selectionResetSeq) {
+          return;
+        }
         if (isNonEmptyArray<IncidentDetail>(incidents)) {
           await this.fetchIncident(incidents[0].id, baseUrl);
         }
-        this.loadError.set(null);
-      } else {
-        this.loadError.set(`Failed to fetch incidents: HTTP ${res.status}`);
       }
-    } catch (err) {
-      this.loadError.set(toErrorMessage(err));
+    } catch {
+      // Best effort: SSE and the status polling bring the War Room up to date once the API answers
     }
   }
 
@@ -1116,6 +951,18 @@ export class IncidentService {
     }
     const token = ++this.activeIncidentFetchToken;
     const generationAtStart = this.incidentUpdateGeneration.get(id) ?? 0;
+    // A new fetch takes over the selection: hydration records of other incidents are superseded, so their terminal
+    // events cannot replace the incident this fetch selects
+    for (const otherId of [...this.pendingHydrations.keys(), ...this.failedHydrations]) {
+      if (otherId !== id) {
+        this.pendingHydrations.delete(otherId);
+        this.failedHydrations.delete(otherId);
+      }
+    }
+    // Tracked for every caller (startup, polling, SSE): a terminal transition mid-fetch must hydrate again
+    const pendingTokens = this.pendingHydrations.get(id) ?? new Set<number>();
+    pendingTokens.add(token);
+    this.pendingHydrations.set(id, pendingTokens);
     try {
       const res = await fetch(`${baseUrl}/api/incidents/${encodeURIComponent(id)}`);
       if (token !== this.activeIncidentFetchToken || this.dismissedIncidentIds.has(id)) {
@@ -1129,20 +976,30 @@ export class IncidentService {
           !this.dismissedIncidentIds.has(id) &&
           currentGeneration === generationAtStart
         ) {
+          this.failedHydrations.delete(id);
           this.currentIncident.set(detail);
-          this.loadError.set(null);
           return true;
         }
-        return false;
-      } else {
-        this.loadError.set(`Failed to fetch incident ${id}: HTTP ${res.status}`);
+        // An event for this incident invalidated the response: keep it eligible for a retry on its terminal event
+        if (token === this.activeIncidentFetchToken && !this.dismissedIncidentIds.has(id)) {
+          this.failedHydrations.add(id);
+        }
         return false;
       }
-    } catch (err) {
+      this.failedHydrations.add(id);
+      return false;
+    } catch {
+      // A failed detail fetch leaves the view as is; the next SSE event or poll hydrates it again
       if (token === this.activeIncidentFetchToken && !this.dismissedIncidentIds.has(id)) {
-        this.loadError.set(toErrorMessage(err));
+        this.failedHydrations.add(id);
       }
       return false;
+    } finally {
+      // A request settling after a clear finds no token of its own, so a newer request's entry survives
+      const tokens = this.pendingHydrations.get(id);
+      if (tokens?.delete(token) && tokens.size === 0) {
+        this.pendingHydrations.delete(id);
+      }
     }
   }
 
@@ -1181,19 +1038,26 @@ export class IncidentService {
    * Polls the current health and version status of the target service.
    */
   async fetchTargetStatus(baseUrl = ''): Promise<void> {
+    // Only the most recent request may update state, so slow overlapping responses cannot roll it back
+    const requestSeq = ++this.targetStatusRequestSeq;
     try {
-      const res = await fetch(`${baseUrl}/api/target/status`);
+      const res = await fetch(`${baseUrl}/api/target/status`, {
+        signal: AbortSignal.timeout(TARGET_STATUS_TIMEOUT_MS)
+      });
+      if (requestSeq !== this.targetStatusRequestSeq) {
+        return;
+      }
       if (res.ok) {
         const status = (await res.json()) as TargetStatusResponse;
+        if (requestSeq !== this.targetStatusRequestSeq) {
+          return;
+        }
         this.targetStatus.set(status);
         this.appendTelemetrySample(status);
         this.syncLiveModeWithActiveTraffic();
-        this.loadError.set(null);
-      } else {
-        this.loadError.set(`Failed to fetch target status: HTTP ${res.status}`);
       }
-    } catch (err) {
-      this.loadError.set(toErrorMessage(err));
+    } catch {
+      // Transient: the next polling tick retries
     }
   }
 
@@ -1472,7 +1336,7 @@ export class IncidentService {
         const body = (await res.clone().json()) as { code?: unknown };
         if (
           isNonEmptyString(body?.code) &&
-          body.code.startsWith('TURNSTILE_') &&
+          body.code.startsWith(DashboardApiErrorCode.TURNSTILE_PREFIX) &&
           this.claimHumanSessionObservation(sessionSeq)
         ) {
           this.clearHumanSessionExpiryTimer();
@@ -1556,7 +1420,12 @@ export class IncidentService {
   startTargetStatusPolling(baseUrl = '', intervalMs = 2000): void {
     this.stopTargetStatusPolling();
     this.targetStatusPollTimer = setInterval(() => {
-      void this.fetchTargetStatus(baseUrl);
+      if (!this.targetStatusPollPending) {
+        this.targetStatusPollPending = true;
+        void this.fetchTargetStatus(baseUrl).finally(() => {
+          this.targetStatusPollPending = false;
+        });
+      }
       if (!this.demoConfigLoaded) {
         void this.fetchDemoConfig(baseUrl, 1, 0);
       }
@@ -1700,6 +1569,11 @@ export class IncidentService {
       if (previousIncident) {
         this.dismissedIncidentIds.add(previousIncident.id);
       }
+      // A detail fetch still pending (e.g. at startup) must not re-select its incident while the new one is awaited
+      this.activeIncidentFetchToken++;
+      this.selectionResetSeq++;
+      this.pendingHydrations.clear();
+      this.failedHydrations.clear();
 
       this.clearVisualStateQueue();
       this.chaosTriggeredAtMs = Date.now();
@@ -1746,6 +1620,10 @@ export class IncidentService {
       if (clearIncident) {
         this.syncFallbackGeneration++;
         this.activeIncidentFetchToken++;
+        this.selectionResetSeq++;
+        // An abandoned fetch must not be revived by a later terminal transition and re-select its incident
+        this.pendingHydrations.clear();
+        this.failedHydrations.clear();
         const current = this.currentIncident();
         if (current) {
           this.dismissedIncidentIds.add(current.id);
@@ -1774,7 +1652,29 @@ export class IncidentService {
   /**
    * Simulates an on-call decision on the current incident in demo mode.
    */
-  async simulateDecision(action: IncidentDecisionAction, baseUrl = ''): Promise<DemoActionResult> {
+  simulateDecision(action: IncidentDecisionAction, baseUrl = ''): Promise<DemoActionResult> {
+    // A repeated trigger (e.g. double click) reuses the pending request instead of sending a second POST, but only for
+    // the very same decision: a different action or incident must never receive another decision's result
+    const key = `${this.currentIncident()?.id ?? ''}:${action}`;
+    if (this.simulateDecisionInFlight) {
+      if (this.simulateDecisionInFlight.key === key) {
+        return this.simulateDecisionInFlight.request;
+      }
+      return Promise.resolve({ ok: false, error: 'Another decision is already in progress' });
+    }
+    this.isSimulatingDecision.set(true);
+    const request = this.sendSimulatedDecision(action, baseUrl).finally(() => {
+      this.simulateDecisionInFlight = null;
+      this.isSimulatingDecision.set(false);
+    });
+    this.simulateDecisionInFlight = { key, request };
+    return request;
+  }
+
+  private async sendSimulatedDecision(
+    action: IncidentDecisionAction,
+    baseUrl: string
+  ): Promise<DemoActionResult> {
     const incident = this.currentIncident();
     if (!incident) {
       return { ok: false, error: 'No active incident selected' };
@@ -1787,7 +1687,9 @@ export class IncidentService {
     };
 
     try {
+      // Bounded so a silent server cannot leave the approve button disabled; the decision may still have applied
       const res = await this.demoFetch(`${baseUrl}/api/demo/simulate-decision`, {
+        signal: AbortSignal.timeout(SIMULATE_DECISION_TIMEOUT_MS),
         method: 'POST',
         headers: this.buildDemoHeaders(true, reservedToken),
         body: JSON.stringify(payload)
@@ -1833,7 +1735,6 @@ export class IncidentService {
     payload: DecisionPayload,
     baseUrl = ''
   ): Promise<boolean> {
-    this.decisionStatus.set(DecisionUiStatus.LOADING);
     try {
       const res = await fetch(
         `${baseUrl}/api/incidents/${encodeURIComponent(incidentId)}/decision`,
@@ -1846,16 +1747,13 @@ export class IncidentService {
 
       this.decisionStatusCode.set(res.status);
       if (res.ok) {
-        this.decisionStatus.set(DecisionUiStatus.SUCCESS);
         this.decisionError.set(null);
         return true;
       }
       const data = (await res.json().catch(() => null)) as { error?: string } | null;
-      this.decisionStatus.set(DecisionUiStatus.ERROR);
       this.decisionError.set(data?.error ?? null);
       return false;
     } catch (err) {
-      this.decisionStatus.set(DecisionUiStatus.ERROR);
       this.decisionStatusCode.set(null);
       this.decisionError.set(toErrorMessage(err));
       return false;

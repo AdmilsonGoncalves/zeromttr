@@ -151,6 +151,7 @@ services:
       - '127.0.0.1:8000:8000'
     environment:
       - MCP_PORT=8000
+      - LOG_LEVEL=${LOG_LEVEL:-}
       - MCP_AUTH_TOKEN=${MCP_AUTH_TOKEN:-change-me-mcp-token}
       - PROMETHEUS_URL=http://prometheus:9090
       - LOKI_URL=http://loki:3100
@@ -160,13 +161,11 @@ services:
       - GRAFANA_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-change-me-strong-password}
       - GRAFANA_SA_TOKEN=${GRAFANA_SA_TOKEN:-}
       - GITHUB_TOKEN=${GITHUB_TOKEN:-}
-      - TARGET_GITHUB_REPO=${TARGET_GITHUB_REPO:-AdmilsonGoncalves/zeromttr}
+      - TARGET_GITHUB_REPO=${TARGET_GITHUB_REPO:-AdmilsonGoncalves/zeromttr-demo-target}
       - TARGET_BASE_BRANCH=${TARGET_BASE_BRANCH:-release/target-v2.14.8}
-      - TARGET_SERVICE_PATH=${TARGET_SERVICE_PATH:-apps/target-app-demo}
       - RESEND_API_KEY=${RESEND_API_KEY:-}
       - RESEND_FROM=${RESEND_FROM:-ZeroMTTR - AGJ Works <sre@zeromttr.agjworks.com>}
       - ON_CALL_ENGINEER_EMAIL=${ON_CALL_ENGINEER_EMAIL:-oncall-sre@example.com}
-      - PUBLIC_DASHBOARD_URL=${PUBLIC_DASHBOARD_URL:-http://localhost:4200}
     depends_on:
       prometheus:
         condition: service_healthy
@@ -186,6 +185,7 @@ services:
     ports:
       - '127.0.0.1:8080:8080'
     environment:
+      - NODE_ENV=${NODE_ENV:-development}
       - PORT=8080
       - GRAFANA_WEBHOOK_TOKEN=${GRAFANA_WEBHOOK_TOKEN:-change-me-grafana-webhook-token}
       - DASHBOARD_API_TOKEN=${DASHBOARD_API_TOKEN:-change-me-dashboard-api-token}
@@ -217,12 +217,16 @@ services:
       - TURNSTILE_SITE_KEY=${TURNSTILE_SITE_KEY:-}
       - TURNSTILE_SECRET_KEY=${TURNSTILE_SECRET_KEY:-}
       - TURNSTILE_SESSION_SECONDS=${TURNSTILE_SESSION_SECONDS:-1800}
+      - TRUST_CLOUDFLARE_HEADERS=${TRUST_CLOUDFLARE_HEADERS:-false}
+      - LOG_LEVEL=${LOG_LEVEL:-}
+      - MCP_TIMEOUT_MS=${MCP_TIMEOUT_MS:-}
       - DEMO_COOLDOWN_MS=${DEMO_COOLDOWN_MS:-${SIMULATION_COOLDOWN_MS:-120000}}
       - GITHUB_TOKEN=${GITHUB_TOKEN:-}
-      - TARGET_GITHUB_REPO=${TARGET_GITHUB_REPO:-https://github.com/AdmilsonGoncalves/zeromttr}
+      - TARGET_GITHUB_REPO=${TARGET_GITHUB_REPO:-https://github.com/AdmilsonGoncalves/zeromttr-demo-target}
       - TARGET_REPO_URL=${TARGET_REPO_URL:-}
       - TARGET_BASE_REF=${TARGET_BASE_REF:-v2.14.7}
       - TARGET_HEAD_REF=${TARGET_HEAD_REF:-v2.14.8}
+      - INCIDENT_STORE_PATH=${INCIDENT_STORE_PATH:-/app/var/incidents.json}
       - TARGET_SERVICE_PATH=${TARGET_SERVICE_PATH:-apps/target-app-demo}
       - TARGET_BASE_BRANCH=${TARGET_BASE_BRANCH:-release/target-v2.14.8}
       - ON_CALL_ENGINEER_EMAIL=${ON_CALL_ENGINEER_EMAIL:-oncall-sre@example.com}

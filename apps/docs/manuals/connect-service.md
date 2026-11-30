@@ -23,9 +23,15 @@ Independentemente do modo escolhido abaixo, configure no `.env` compartilhado en
 TARGET_GITHUB_REPO=minha-org/minha-api-pedidos
 TARGET_BASE_BRANCH=main
 TARGET_SERVICE_PATH=apps/minha-api-pedidos
+TARGET_BASE_REF=v1.4.0
+TARGET_HEAD_REF=v1.5.0
 ```
 
-> O `mcp-server` lê `TARGET_GITHUB_REPO`, `TARGET_BASE_BRANCH` e `TARGET_SERVICE_PATH` para consultar diffs e abrir PRs; o orquestrador também aceita `TARGET_REPO_URL` como URL completa exibida no War Room.
+> O `mcp-server` lê `TARGET_GITHUB_REPO` e `TARGET_BASE_BRANCH` para consultar diffs e abrir PRs; o orquestrador envia `TARGET_SERVICE_PATH` em cada inspeção para priorizar no diff os arquivos da pasta do serviço e também aceita `TARGET_REPO_URL` como URL completa exibida no War Room.
+>
+> `TARGET_BASE_BRANCH` define apenas o destino dos Pull Requests. O diff compara `TARGET_BASE_REF` com `TARGET_HEAD_REF` sempre que o serviço não informa `version`/`previousHealthyVersion` (como no modo passivo abaixo). Sem elas, o padrão são as tags da demo (`v2.14.7` e `v2.14.8`), que não existem no seu repositório: defina tags, branches ou SHAs válidos dele.
+>
+> Valores salvos em **Configurações (⚙️)**, como a pasta do serviço e as refs de comparação, têm precedência sobre o `.env`. Se já houver um valor salvo, altere-o por lá.
 
 ## Escolha o modo de monitoramento de status
 
@@ -90,7 +96,7 @@ Exemplo de resposta JSON esperada em `GET /ops/status`:
 }
 ```
 
-Os campos `version`, `previousHealthyVersion`, `suspectFilePath` e `metrics` enriquecem o War Room e orientam a investigação do orquestrador, enquanto `TARGET_GITHUB_REPO`, `TARGET_BASE_BRANCH` e `TARGET_SERVICE_PATH` definem onde o servidor MCP abre os Pull Requests.
+Os campos `version`, `previousHealthyVersion`, `suspectFilePath` e `metrics` enriquecem o War Room e orientam a investigação do orquestrador, enquanto `TARGET_GITHUB_REPO` e `TARGET_BASE_BRANCH` definem onde o servidor MCP abre os Pull Requests e `TARGET_SERVICE_PATH` indica a pasta do serviço priorizada no diff.
 
 :::tip Desativando o modo demonstração em produção
 Para ambientes reais, defina `ENABLE_DEMO_MODE=false`. Isso oculta o painel **Demonstração** no War Room e desabilita completamente as rotas de simulação no servidor, mantendo o painel **Configurações** e todo o fluxo de remediação ativos.

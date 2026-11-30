@@ -71,7 +71,7 @@ Short, imperative file written in Portuguese, read by every coding agent before 
    - *Testing Trophy*: integration and E2E first; unit tests only for pure helper functions.
    - Create helpers in `test/helpers/` **before** the test suites, without duplicating HTTP calls.
    - Write *Happy Paths* and *Unhappy Paths* **before** production code (Red → Green → Refactor), using `it.each` tables for regexes and validations.
-   - Name tests by expected behavior (`should_...`).
+   - Name tests by expected behavior as a spaced sentence (`should ...`).
    - **Prohibited** to call real external APIs (Gemini, GitHub, Resend) in the automated suite.
 5. **Non-Negotiable Security Rules:**
    - Never commit secrets, `.env`, or `docs/apoio/`.
@@ -131,7 +131,6 @@ ENABLE_DEMO_MODE=true
 REQUIRE_DEMO_KEY=true
 LIVE_DEMO_KEY=
 DEMO_COOLDOWN_MS=120000
-PUBLIC_BASE_URL=http://localhost:8080
 PUBLIC_DASHBOARD_URL=http://localhost:4200
 
 # Orchestrator -> MCP & Target Workload

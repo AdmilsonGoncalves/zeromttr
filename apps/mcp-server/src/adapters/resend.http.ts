@@ -13,10 +13,10 @@ import {
   sanitizeHeaderValue,
   trimTrailingSlash
 } from '@zeromttr/utils/http';
-
-export { escapeHtml, safeHttpUrl };
+import { outboundTimeoutSignal } from './outbound-timeout.js';
 
 export interface ResendAdapterConfig {
+  timeoutMs?: number;
   apiKey: string;
   from: string;
   apiBaseUrl?: string;
@@ -116,6 +116,7 @@ export class ResendHttpAdapter implements NotifierPort {
 
     const url = buildUrl(this.baseUrl, '/emails');
     const response = await fetch(url, {
+      signal: outboundTimeoutSignal(this.config.timeoutMs),
       method: 'POST',
       headers: {
         [HTTP_HEADERS.AUTHORIZATION]: `Bearer ${sanitizeHeaderValue(this.config.apiKey)}`,

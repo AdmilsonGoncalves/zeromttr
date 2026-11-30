@@ -71,7 +71,7 @@ Archivo breve e imperativo redactado en portugués, leído por cada agente de co
    - *Testing Trophy*: integración y E2E primero; tests unitarios únicamente para funciones auxiliares puras.
    - Crear helpers en `test/helpers/` **antes** que las suites de tests, sin duplicar llamadas HTTP.
    - Escribir *Happy Paths* y *Unhappy Paths* **antes** que el código de producción (Red → Green → Refactor), utilizando tablas `it.each` para regexes y validaciones.
-   - Nombrar los tests según el comportamiento esperado (`should_...`).
+   - Nombrar los tests según el comportamiento esperado, en frase con espacios (`should ...`).
    - **Prohibido** llamar a APIs externas reales (Gemini, GitHub, Resend) en la suite automatizada.
 5. **Reglas de Seguridad Innegociables:**
    - Nunca hacer commit de secretos, `.env` ni `docs/apoio/`.
@@ -131,7 +131,6 @@ ENABLE_DEMO_MODE=true
 REQUIRE_DEMO_KEY=true
 LIVE_DEMO_KEY=
 DEMO_COOLDOWN_MS=120000
-PUBLIC_BASE_URL=http://localhost:8080
 PUBLIC_DASHBOARD_URL=http://localhost:4200
 
 # Orchestrator -> MCP & Target Workload

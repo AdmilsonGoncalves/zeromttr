@@ -1,5 +1,5 @@
 import type { SystemSettings } from '@zeromttr/contracts';
-import { toErrorMessage } from '@zeromttr/utils';
+import { toSafeErrorMessage } from '@zeromttr/utils';
 import {
   IncidentEventType,
   OrchestratorDefault,
@@ -62,7 +62,8 @@ export class OrchestratorWorkflow {
       const diffOutput = await this.enrichWithDeployDiff.execute(incidentId, baseRef, headRef);
 
       // Step 3: Assemble Evidence
-      const p95Latency = investigation.promqlOutput.summarizedSeries[0]?.p95 ?? 4600;
+      // Undefined when Prometheus returned no series: never invent a latency the RCA would report
+      const p95Latency = investigation.promqlOutput.summarizedSeries[0]?.p95;
       const errorSpan = investigation.spans.find((s) => s.hasError && s.errorMessage);
       const traceErrorMessage =
         errorSpan?.errorMessage ||
@@ -116,7 +117,7 @@ export class OrchestratorWorkflow {
         try {
           const transition = incident.transition(
             IncidentState.FAILED,
-            toErrorMessage(err, TransitionReason.PIPELINE_FAILED)
+            toSafeErrorMessage(err, TransitionReason.PIPELINE_FAILED)
           );
           await this.repository.save(incident);
           this.broadcaster.broadcast(IncidentEventType.TRANSITION, {

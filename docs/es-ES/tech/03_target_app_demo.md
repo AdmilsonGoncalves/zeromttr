@@ -64,6 +64,8 @@ apps/target-app-demo/src/
 - El campo `rawEdgeLogPreCollector` devuelto por `GET /ops/status` (y el legado `GET /chaos/status`) es una muestra reportada por la aplicación del log exacto emitido antes de la transmisión OTLP al Collector (etiquetado claramente en la interfaz de usuario como *"App-Reported Pre-Collector Log"*), lo que permite la comparación visual entre la cadena emitida por la aplicación y el log persistido en Loki tras el procesador **`transform/pii_logs` (OTTL `replace_pattern`)**.
 
 ## 5. Estrategia de Etiquetas Reales (`v2.14.7` y `v2.14.8`), Orden de Creación y Protección de Ramas/Etiquetas (ADR-001)
+
+> **Actualización (29/11/2026):** las etiquetas `v2.14.7`/`v2.14.8` y la rama `release/target-v2.14.8` se movieron al repositorio público de demostración **[`AdmilsonGoncalves/zeromttr-demo-target`](https://github.com/AdmilsonGoncalves/zeromttr-demo-target)**, configurado mediante `TARGET_GITHUB_REPO`. Los PRs de hotfix generados por la demo en vivo ahora se abren allí, manteniendo el repositorio principal libre de ramas y commits automáticos. La estrategia siguiente sigue vigente, aplicada a ese repositorio.
 Para mantener todo dentro del repositorio único **`https://github.com/AdmilsonGoncalves/zeromttr`** sin romper la CI en `master` y garantizando que `.github/workflows/hotfix-verify.yml` se active siempre:
 
 1. **Orden de Creación Obligatorio (Al Final de la Fase 3):**
@@ -72,7 +74,7 @@ Para mantener todo dentro del repositorio único **`https://github.com/AdmilsonG
    - En la rama **`master`**, `apps/target-app-demo/src/repositories/payment.repository.ts` permanece 100 % saludable (con `finally { client.release() }` y el test de regresión `apps/target-app-demo/test/payment-pool.spec.ts` pasando). Este commit recibe la **etiqueta Git real `v2.14.7`**.
    - A partir de `v2.14.7`, crear la rama dedicada **`release/target-v2.14.8`** (que hereda `.github/workflows/hotfix-verify.yml`, `pnpm-lock.yaml` y `payment-pool.spec.ts`) con el commit real que introduce la regresión en `apps/target-app-demo/src/repositories/payment.repository.ts` (eliminando la liberación de la conexión en la ruta de timeout y reduciendo el pool). Este commit recibe la **etiqueta Git real `v2.14.8`**.
 3. **Endurecimiento de Seguridad en GitHub (Ruleset de Protección de Ramas y Etiquetas sin Bypass de Administrador):**
-   - Dado que el `GITHUB_TOKEN` (Fine-Grained PAT con alcance limitado a `AdmilsonGoncalves/zeromttr`) configurado en el VPS pertenece al administrador del repositorio y cuenta con `Contents: Read & Write` para crear ramas `hotfix/zeromttr-*`, habilitar en la configuración del repositorio de GitHub:
+   - Dado que el `GITHUB_TOKEN` (Fine-Grained PAT con alcance limitado a `AdmilsonGoncalves/zeromttr-demo-target`) configurado en el VPS pertenece al administrador del repositorio y cuenta con `Contents: Read & Write` para crear ramas `hotfix/zeromttr-*`, habilitar en la configuración del repositorio de GitHub:
      - **Protección de Rama / Ruleset en `master` incluyendo Administradores:** bloquear *force push*, eliminación y pushes directos sin PR, marcando obligatoriamente ***"Do not allow bypassing the above settings"*** (o manteniendo la *Bypass list* vacía en el Ruleset) y verificando en la práctica que un `git push` directo a `master` usando el PAT del VPS sea rechazado;
      - **Ruleset de Protección de Etiquetas para `v2.14.*` (sin Bypass):** impedir la eliminación o sobrescritura de las etiquetas de referencia `v2.14.7` y `v2.14.8`.
 4. **Ciclo de Acción de ZeroMTTR:**
@@ -87,6 +89,6 @@ Para mantener todo dentro del repositorio único **`https://github.com/AdmilsonG
 ## 7. Criterios de Aceptación
 - [ ] En condiciones normales (`v2.14.7`): p95 < 200 ms, cero errores y rama `master` 100 % en verde en CI.
 - [ ] Con `chaos.sh` (`v2.14.8`): la alerta de Grafana se dispara en ≤ 90 s.
-- [ ] Las etiquetas `v2.14.7` y `v2.14.8` existen en el repositorio `AdmilsonGoncalves/zeromttr`, y `GET /repos/AdmilsonGoncalves/zeromttr/compare/v2.14.7...v2.14.8` devuelve el diff real de regresión en `apps/target-app-demo/src/repositories/payment.repository.ts`.
+- [ ] Las etiquetas `v2.14.7` y `v2.14.8` existen en el repositorio `AdmilsonGoncalves/zeromttr-demo-target`, y `GET /repos/AdmilsonGoncalves/zeromttr-demo-target/compare/v2.14.7...v2.14.8` devuelve el diff real de regresión en `apps/target-app-demo/src/repositories/payment.repository.ts`.
 - [ ] Los logs consultados en Loki por `trace_id` muestran CPF, CNPJ, clave PIX y Bearer enmascarados por el procesador `transform` del Collector.
 - [ ] `scripts/reset.sh` restaura el servicio a `healthy` y limpia los PRs/ramas `hotfix/zeromttr-*` anteriores.

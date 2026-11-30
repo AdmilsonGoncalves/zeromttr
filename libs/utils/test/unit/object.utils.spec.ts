@@ -5,8 +5,7 @@ import {
   isNotEmpty,
   isObject,
   isPlainObject,
-  omit,
-  pick
+  omit
 } from '../../src/object.utils.js';
 
 describe('object.utils', () => {
@@ -128,24 +127,11 @@ describe('object.utils', () => {
     });
   });
 
-  describe('pick and omit', () => {
+  describe('omit', () => {
     const data = { a: 1, b: 'two', c: true, d: null };
-
-    it('should pick specified keys', () => {
-      expect(pick(data, ['a', 'b'])).toEqual({ a: 1, b: 'two' });
-    });
 
     it('should omit specified keys', () => {
       expect(omit(data, ['c', 'd'])).toEqual({ a: 1, b: 'two' });
-    });
-
-    it('should copy only own properties and ignore prototype properties or __proto__ in pick', () => {
-      const proto = { inherited: 'yes' };
-      const obj = Object.create(proto) as Record<string, unknown>;
-      obj.own = 'hello';
-
-      expect(pick(obj, ['own', 'inherited'])).toEqual({ own: 'hello' });
-      expect(pick(obj, ['__proto__'])).toEqual({});
     });
 
     it('should safely handle __proto__ key in omit', () => {

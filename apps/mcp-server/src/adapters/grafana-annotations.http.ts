@@ -12,8 +12,10 @@ import type {
   AnnotationRequest,
   AnnotationReceipt
 } from '../ports/annotation.port.js';
+import { outboundTimeoutSignal } from './outbound-timeout.js';
 
 export interface GrafanaAnnotationsConfig {
+  timeoutMs?: number;
   baseUrl: string;
   apiToken?: string;
   basicAuth?: {
@@ -99,6 +101,7 @@ export class GrafanaAnnotationsHttpAdapter implements AnnotationPort {
     };
 
     const response = await fetch(url, {
+      signal: outboundTimeoutSignal(this.config.timeoutMs),
       method: 'POST',
       headers: this.getHeaders(),
       body: JSON.stringify(payload)

@@ -11,8 +11,10 @@ import {
 import { CONTENT_TYPE, HTTP_HEADERS, buildUrl, isHttpSuccess } from '@zeromttr/utils/http';
 import type { TracesPort, TraceSearchResult, TraceSearchWindow } from '../ports/traces.port.js';
 import { extractOtelAttributeValue, type RawSpan } from '../domain/span-analysis.js';
+import { outboundTimeoutSignal } from './outbound-timeout.js';
 
 export interface TempoAdapterConfig {
+  timeoutMs?: number;
   baseUrl: string;
 }
 
@@ -53,6 +55,7 @@ export class TempoHttpAdapter implements TracesPort {
   async getTrace(traceId: string): Promise<{ rawBytes: number; spans: RawSpan[] }> {
     const url = buildUrl(this.config.baseUrl, `/api/traces/${traceId}`);
     const response = await fetch(url, {
+      signal: outboundTimeoutSignal(this.config.timeoutMs),
       headers: { [HTTP_HEADERS.ACCEPT]: CONTENT_TYPE.JSON }
     });
 
@@ -164,6 +167,7 @@ export class TempoHttpAdapter implements TracesPort {
       end: endSec
     });
     const response = await fetch(url, {
+      signal: outboundTimeoutSignal(this.config.timeoutMs),
       headers: { [HTTP_HEADERS.ACCEPT]: CONTENT_TYPE.JSON }
     });
 

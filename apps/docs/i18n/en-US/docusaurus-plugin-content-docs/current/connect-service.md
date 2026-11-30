@@ -23,9 +23,15 @@ Regardless of the status mode below, set the target repository variables in the 
 TARGET_GITHUB_REPO=my-org/my-orders-api
 TARGET_BASE_BRANCH=main
 TARGET_SERVICE_PATH=apps/my-orders-api
+TARGET_BASE_REF=v1.4.0
+TARGET_HEAD_REF=v1.5.0
 ```
 
-> The `mcp-server` reads `TARGET_GITHUB_REPO`, `TARGET_BASE_BRANCH`, and `TARGET_SERVICE_PATH` to inspect diffs and open PRs; the orchestrator also supports `TARGET_REPO_URL` for the full repository link shown in the War Room.
+> The `mcp-server` reads `TARGET_GITHUB_REPO` and `TARGET_BASE_BRANCH` to inspect diffs and open PRs; the orchestrator sends `TARGET_SERVICE_PATH` with every inspection to prioritize the service folder's files in the diff and also supports `TARGET_REPO_URL` for the full repository link shown in the War Room.
+>
+> `TARGET_BASE_BRANCH` only sets the Pull Request destination. The diff compares `TARGET_BASE_REF` with `TARGET_HEAD_REF` whenever the service does not report `version`/`previousHealthyVersion` (as in the passive mode below). Without them, the defaults are the demo tags (`v2.14.7` and `v2.14.8`), which do not exist in your repository: set valid tags, branches or SHAs from it.
+>
+> Values saved in **Settings (⚙️)**, such as the service path and the comparison refs, take precedence over `.env`. If a value is already saved, change it there.
 
 ## Choosing a Target Status Mode
 
@@ -90,7 +96,7 @@ Example JSON payload for `GET /ops/status`:
 }
 ```
 
-Fields such as `version`, `previousHealthyVersion`, `suspectFilePath`, and `metrics` enrich the War Room and guide the orchestrator's investigation, while `TARGET_GITHUB_REPO`, `TARGET_BASE_BRANCH`, and `TARGET_SERVICE_PATH` determine where the MCP server opens Pull Requests.
+Fields such as `version`, `previousHealthyVersion`, `suspectFilePath`, and `metrics` enrich the War Room and guide the orchestrator's investigation, while `TARGET_GITHUB_REPO` and `TARGET_BASE_BRANCH` determine where the MCP server opens Pull Requests and `TARGET_SERVICE_PATH` names the service folder prioritized in the diff.
 
 :::tip Turning off demo mode in production
 Set `ENABLE_DEMO_MODE=false` for real deployments. This hides the **Demo** drawer in the War Room and disables simulation routes on the server while keeping **Settings** and the entire remediation pipeline active.

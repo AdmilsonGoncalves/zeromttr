@@ -14,6 +14,7 @@ import {
   sanitizeHeaderValue,
   trimTrailingSlash
 } from '@zeromttr/utils/http';
+import { outboundTimeoutSignal } from './outbound-timeout.js';
 
 const GithubRefSchema = z.object({
   object: z.object({ sha: z.string().optional() }).optional(),
@@ -36,6 +37,7 @@ const GithubPullSchema = z.object({
 const GithubOpenPrListSchema = z.array(GithubPullSchema);
 
 export interface GithubRemediationConfig {
+  timeoutMs?: number;
   repo: string;
   baseBranch: string;
   githubToken?: string;
@@ -92,7 +94,10 @@ export class GithubRemediationHttpAdapter implements RemediationPort {
       this.baseUrl,
       `/repos/${repo}/git/ref/heads/${encodedBranchPath}`
     );
-    const branchRefRes = await fetch(branchRefUrl, { headers: this.getHeaders() });
+    const branchRefRes = await fetch(branchRefUrl, {
+      signal: outboundTimeoutSignal(this.config.timeoutMs),
+      headers: this.getHeaders()
+    });
 
     if (!isHttpSuccess(branchRefRes.status)) {
       if (branchRefRes.status !== HTTP_STATUS.NOT_FOUND) {
@@ -106,7 +111,10 @@ export class GithubRemediationHttpAdapter implements RemediationPort {
         this.baseUrl,
         `/repos/${repo}/git/ref/heads/${encodedBaseBranchPath}`
       );
-      const baseRefRes = await fetch(baseRefUrl, { headers: this.getHeaders() });
+      const baseRefRes = await fetch(baseRefUrl, {
+        signal: outboundTimeoutSignal(this.config.timeoutMs),
+        headers: this.getHeaders()
+      });
       if (!isHttpSuccess(baseRefRes.status)) {
         throw new Error(
           `Failed to get base branch '${baseBranch}': ${baseRefRes.status} ${baseRefRes.statusText}`
@@ -120,6 +128,7 @@ export class GithubRemediationHttpAdapter implements RemediationPort {
       // Create branch
       const createRefUrl = buildUrl(this.baseUrl, `/repos/${repo}/git/refs`);
       const createRefRes = await fetch(createRefUrl, {
+        signal: outboundTimeoutSignal(this.config.timeoutMs),
         method: 'POST',
         headers: this.getHeaders(),
         body: JSON.stringify({
@@ -145,7 +154,10 @@ export class GithubRemediationHttpAdapter implements RemediationPort {
     const getFileUrl = buildUrl(this.baseUrl, `/repos/${repo}/contents/${encodedFilePath}`, {
       ref: branchName
     });
-    const fileRes = await fetch(getFileUrl, { headers: this.getHeaders() });
+    const fileRes = await fetch(getFileUrl, {
+      signal: outboundTimeoutSignal(this.config.timeoutMs),
+      headers: this.getHeaders()
+    });
     if (isHttpSuccess(fileRes.status)) {
       const fileParsed = GithubFileShaSchema.safeParse(await fileRes.json());
       if (fileParsed.success) {
@@ -156,6 +168,7 @@ export class GithubRemediationHttpAdapter implements RemediationPort {
     // 3. Commit surgical patch with dynamic commit message
     const commitMessage = `${req.title} [incident ${req.incident_id}]`;
     const putFileRes = await fetch(fileUrl, {
+      signal: outboundTimeoutSignal(this.config.timeoutMs),
       method: 'PUT',
       headers: this.getHeaders(),
       body: JSON.stringify({
@@ -179,43 +192,46 @@ export class GithubRemediationHttpAdapter implements RemediationPort {
       : '';
 
     // 4. Idempotently create Pull Request
-    let pullRequestUrl = '';
     const owner = repo.split('/')[0];
     const listPrUrl = buildUrl(this.baseUrl, `/repos/${repo}/pulls`, {
       head: `${owner}:${branchName}`,
       base: baseBranch,
       state: 'open'
     });
-    const listPrRes = await fetch(listPrUrl, { headers: this.getHeaders() });
-
-    if (isHttpSuccess(listPrRes.status)) {
-      const openPrsParsed = GithubOpenPrListSchema.safeParse(await listPrRes.json());
-      if (openPrsParsed.success && isNonEmptyArray<{ html_url: string }>(openPrsParsed.data)) {
-        pullRequestUrl = openPrsParsed.data[0].html_url;
-      }
-    }
+    let pullRequestUrl = await this.findOpenPullRequestUrl(listPrUrl);
 
     if (!pullRequestUrl) {
       const prBody = `${req.rca_markdown}\n\n---\n**Reasoning Source:** \`${req.reasoning_source}\`\n**ZeroMTTR Autonomous Remediation** (No auto-merge enabled)`;
       const createPrUrl = buildUrl(this.baseUrl, `/repos/${repo}/pulls`);
-      const createPrRes = await fetch(createPrUrl, {
-        method: 'POST',
-        headers: this.getHeaders(),
-        body: JSON.stringify({
-          title: req.title,
-          head: branchName,
-          base: baseBranch,
-          body: prBody
-        })
-      });
+      try {
+        const createPrRes = await fetch(createPrUrl, {
+          signal: outboundTimeoutSignal(this.config.timeoutMs),
+          method: 'POST',
+          headers: this.getHeaders(),
+          body: JSON.stringify({
+            title: req.title,
+            head: branchName,
+            base: baseBranch,
+            body: prBody
+          })
+        });
 
-      if (!isHttpSuccess(createPrRes.status)) {
-        const errText = await createPrRes.text();
-        throw new Error(`Failed to create Pull Request: ${createPrRes.status} ${errText}`);
+        if (!isHttpSuccess(createPrRes.status)) {
+          const errText = await createPrRes.text();
+          throw new Error(`Failed to create Pull Request: ${createPrRes.status} ${errText}`);
+        }
+
+        pullRequestUrl = GithubPullSchema.parse(await createPrRes.json()).html_url;
+      } catch (err) {
+        // GitHub may have created the PR and only answered late: recover its receipt instead of failing the incident
+        const recoveredUrl = isTimeoutError(err)
+          ? await this.findOpenPullRequestUrl(listPrUrl)
+          : '';
+        if (!recoveredUrl) {
+          throw err;
+        }
+        pullRequestUrl = recoveredUrl;
       }
-
-      const createPrData = GithubPullSchema.parse(await createPrRes.json());
-      pullRequestUrl = createPrData.html_url;
     }
 
     const branchUrl = `https://github.com/${repo}/tree/${branchName}`;
@@ -227,4 +243,25 @@ export class GithubRemediationHttpAdapter implements RemediationPort {
       commitSha
     };
   }
+
+  /**
+   * Returns the URL of the open PR for the hotfix branch, or an empty string when none exists or GitHub answers with an error.
+   */
+  private async findOpenPullRequestUrl(listPrUrl: string): Promise<string> {
+    const listPrRes = await fetch(listPrUrl, {
+      signal: outboundTimeoutSignal(this.config.timeoutMs),
+      headers: this.getHeaders()
+    });
+    if (!isHttpSuccess(listPrRes.status)) {
+      return '';
+    }
+    const openPrsParsed = GithubOpenPrListSchema.safeParse(await listPrRes.json());
+    return openPrsParsed.success && isNonEmptyArray<{ html_url: string }>(openPrsParsed.data)
+      ? openPrsParsed.data[0].html_url
+      : '';
+  }
+}
+
+function isTimeoutError(err: unknown): boolean {
+  return err instanceof Error && err.name === 'TimeoutError';
 }

@@ -2,6 +2,7 @@ import {
   diffInSeconds,
   isNonEmptyString,
   nowIso,
+  redactSecrets,
   round,
   sanitizeWhitespace,
   toErrorMessage,
@@ -341,23 +342,6 @@ export class DispatchRemediation {
     });
   }
 
-  private redactCredentials(rawMessage: string): string {
-    return rawMessage
-      .replace(/\s+/g, ' ')
-      .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, '$1[REDACTED]@')
-      .replace(
-        /(\b(?:access_token|refresh_token|id_token|api_key|apikey|key|token|secret|password|client_secret)["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*')/gi,
-        '$1"[REDACTED]"'
-      )
-      .replace(
-        /(\b(?:access_token|refresh_token|id_token|api_key|apikey|key|token|secret|password|client_secret)\s*[=:]\s*)[^&\s,;"'}]+/gi,
-        '$1[REDACTED]'
-      )
-      .replace(/\bBearer\s+\S+/gi, 'Bearer [REDACTED]')
-      .replace(/\b(?:sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{16,})\b/g, '[REDACTED_KEY]')
-      .trim();
-  }
-
   private isAcceptableLlmPatch(
     rawSynthesis: RcaAndPatchSynthesis,
     authoritativeSuspectPath: string,
@@ -380,7 +364,7 @@ export class DispatchRemediation {
   }
 
   private sanitizeLlmFailureReason(rawMessage: string): string {
-    const cleaned = this.redactCredentials(rawMessage);
+    const cleaned = redactSecrets(rawMessage);
 
     if (!isNonEmptyString(cleaned)) {
       return 'LLM provider request failed';
@@ -440,7 +424,7 @@ export class DispatchRemediation {
         this.logger?.warn({
           event: OrchestratorLogEvent.LLM_SYNTHESIS_FAILED,
           incidentId,
-          message: this.redactCredentials(rawError)
+          message: redactSecrets(rawError)
         });
       }
 

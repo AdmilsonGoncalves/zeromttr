@@ -64,13 +64,25 @@ const PersistedIncidentSchema = z
       .object({
         emailId: z.string(),
         htmlPreview: z.string().optional(),
-        status: z.nativeEnum(NotificationStatus).optional()
+        status: z.nativeEnum(NotificationStatus).optional(),
+        decisionExpiresAt: z.string().optional()
       })
       .optional(),
     decision: z.enum([DecisionAction.APPROVE, DecisionAction.REJECT]).optional(),
     decisionSource: z.enum([DecisionSource.EMAIL_HMAC, DecisionSource.DEMO_SIMULATION]).optional()
   })
   .passthrough();
+
+/**
+ * Maximum incidents kept in memory and in the persisted store.
+ */
+export const MAX_RETAINED_INCIDENTS = 200;
+
+const TERMINAL_STATES: ReadonlySet<IncidentState> = new Set([
+  IncidentState.RESOLVED,
+  IncidentState.REJECTED,
+  IncidentState.FAILED
+]);
 
 /**
  * In-memory incident repository with optional atomic JSON file persistence for replay and restart recovery.
@@ -167,7 +179,11 @@ export class FileIncidentRepository implements IncidentRepository {
    * Saves an incident in memory and atomically persists the store to disk when configured.
    */
   public async save(incident: Incident): Promise<void> {
+    // Re-inserted so the Map stays in last-update order: eviction then drops the least recently updated incidents,
+    // never one that just finished and still drives its fingerprint's cooldown or repeat suppression
+    this.store.delete(incident.id);
     this.store.set(incident.id, incident);
+    this.evictOldestTerminalIncidents(incident.id);
     if (this.filePath) {
       try {
         const dir = path.dirname(this.filePath);
@@ -185,6 +201,24 @@ export class FileIncidentRepository implements IncidentRepository {
           filePath: this.filePath,
           message: toErrorMessage(err, 'Failed to persist incidents')
         });
+      }
+    }
+  }
+
+  /**
+   * Bounds the store (and the persisted file rewritten on every save) by dropping the least recently updated finished incidents;
+   * open incidents and the one being saved are never evicted.
+   */
+  private evictOldestTerminalIncidents(savedId: string): void {
+    if (this.store.size <= MAX_RETAINED_INCIDENTS) {
+      return;
+    }
+    for (const [id, candidate] of this.store) {
+      if (this.store.size <= MAX_RETAINED_INCIDENTS) {
+        return;
+      }
+      if (id !== savedId && TERMINAL_STATES.has(candidate.state)) {
+        this.store.delete(id);
       }
     }
   }

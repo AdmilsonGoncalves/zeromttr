@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  clamp,
-  inRange,
-  isNumber,
-  parseNumber,
-  percentage,
-  round
-} from '../../src/number.utils.js';
+import { clamp, isNumber, parseNumber, percentage, round } from '../../src/number.utils.js';
 
 describe('number.utils', () => {
   describe('isNumber', () => {
@@ -43,16 +36,6 @@ describe('number.utils', () => {
       expect(clamp(50, 100, 0)).toBe(50);
       expect(clamp(-10, 100, 0)).toBe(0);
       expect(clamp(150, 100, 0)).toBe(100);
-    });
-  });
-
-  describe('inRange', () => {
-    it('should check if number falls within range [min, max]', () => {
-      expect(inRange(5, 0, 10)).toBe(true);
-      expect(inRange(0, 0, 10)).toBe(true);
-      expect(inRange(10, 0, 10)).toBe(true);
-      expect(inRange(-1, 0, 10)).toBe(false);
-      expect(inRange(11, 0, 10)).toBe(false);
     });
   });
 

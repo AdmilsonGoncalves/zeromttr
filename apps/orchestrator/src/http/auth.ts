@@ -105,7 +105,8 @@ export function createLiveDemoKeyMiddleware(
 
     if (isEmpty(configuredKey)) {
       const env = process.env.NODE_ENV;
-      const isLocalDevOrTest = !env || env === 'development' || env === 'test';
+      // Fail closed: only an explicit development/test environment may skip the key
+      const isLocalDevOrTest = env === 'development' || env === 'test';
       if (!isLocalDevOrTest) {
         res.status(HTTP_STATUS.FORBIDDEN).json({
           error:

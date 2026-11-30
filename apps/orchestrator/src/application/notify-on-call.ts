@@ -1,5 +1,5 @@
 import type { SystemSettings } from '@zeromttr/contracts';
-import { isNonEmptyString, toErrorMessage } from '@zeromttr/utils';
+import { isNonEmptyString, toSafeErrorMessage } from '@zeromttr/utils';
 import {
   DecisionAction,
   IncidentEventType,
@@ -84,7 +84,9 @@ export class NotifyOnCall {
           : {}),
         title: `[Post-Mortem] Operational Incident ${incident.id} — ${incident.service}`,
         rca_summary: incident.rca?.summary || OrchestratorDefault.MITIGATION_FALLBACK,
-        evidence_coverage: `${incident.rca?.signalsCollected ?? 4}/${incident.rca?.signalsTotal ?? 4} Signals (${incident.rca?.evidenceCoveragePercent ?? 100}%)`,
+        evidence_coverage: incident.rca
+          ? `${incident.rca.signalsCollected}/${incident.rca.signalsTotal} Signals (${incident.rca.evidenceCoveragePercent}%)`
+          : 'Not available',
         reasoning_source: incident.rca?.reasoningSource || defaultReasoning,
         blast_radius: incident.rca?.blastRadius || [incident.service],
         regression_commit:
@@ -98,7 +100,7 @@ export class NotifyOnCall {
       });
     } catch (err) {
       isDegraded = true;
-      failureReason = toErrorMessage(err);
+      failureReason = toSafeErrorMessage(err, 'Resend delivery failed');
       this.logger?.warn({
         event: OrchestratorLogEvent.RESEND_NOTIFICATION_DEGRADED,
         incidentId: incident.id,

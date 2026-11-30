@@ -23,9 +23,15 @@ Independientemente del modo elegido abajo, configura en el `.env` compartido ent
 TARGET_GITHUB_REPO=mi-org/mi-api-pedidos
 TARGET_BASE_BRANCH=main
 TARGET_SERVICE_PATH=apps/mi-api-pedidos
+TARGET_BASE_REF=v1.4.0
+TARGET_HEAD_REF=v1.5.0
 ```
 
-> El `mcp-server` lee `TARGET_GITHUB_REPO`, `TARGET_BASE_BRANCH` y `TARGET_SERVICE_PATH` para consultar diffs y abrir PRs; el orquestador también acepta `TARGET_REPO_URL` para el enlace completo mostrado en el War Room.
+> El `mcp-server` lee `TARGET_GITHUB_REPO` y `TARGET_BASE_BRANCH` para consultar diffs y abrir PRs; el orquestador envía `TARGET_SERVICE_PATH` en cada inspección para priorizar en el diff los archivos de la carpeta del servicio y también acepta `TARGET_REPO_URL` para el enlace completo mostrado en el War Room.
+>
+> `TARGET_BASE_BRANCH` solo define el destino de los Pull Requests. El diff compara `TARGET_BASE_REF` con `TARGET_HEAD_REF` siempre que el servicio no informa `version`/`previousHealthyVersion` (como en el modo pasivo de abajo). Sin ellas, el valor por defecto son las etiquetas de la demo (`v2.14.7` y `v2.14.8`), que no existen en tu repositorio: define etiquetas, ramas o SHAs válidos de él.
+>
+> Los valores guardados en **Configuración (⚙️)**, como la carpeta del servicio y las refs de comparación, tienen precedencia sobre el `.env`. Si ya hay un valor guardado, cámbialo allí.
 
 ## Elige el modo de monitorización de estado
 
@@ -90,7 +96,7 @@ Ejemplo de respuesta JSON esperada en `GET /ops/status`:
 }
 ```
 
-Los campos `version`, `previousHealthyVersion`, `suspectFilePath` y `metrics` enriquecen el War Room y guían la investigación del orquestador, mientras que `TARGET_GITHUB_REPO`, `TARGET_BASE_BRANCH` y `TARGET_SERVICE_PATH` definen dónde el servidor MCP abre los Pull Requests.
+Los campos `version`, `previousHealthyVersion`, `suspectFilePath` y `metrics` enriquecen el War Room y guían la investigación del orquestador, mientras que `TARGET_GITHUB_REPO` y `TARGET_BASE_BRANCH` definen dónde el servidor MCP abre los Pull Requests y `TARGET_SERVICE_PATH` indica la carpeta del servicio priorizada en el diff.
 
 :::tip Desactivar el modo demo en producción
 En entornos reales define `ENABLE_DEMO_MODE=false`. Esto oculta el panel **Demostración** en el War Room y desactiva las rutas de simulación en el servidor, manteniendo activos **Configuración** y todo el flujo de remediación.

@@ -1,8 +1,10 @@
 import type { LogsPort, LokiQueryInput, LogsQueryResult } from '../ports/logs.port.js';
 import { isArray, isString, safeJsonParse } from '@zeromttr/utils';
 import { CONTENT_TYPE, HTTP_HEADERS, buildUrl, isHttpSuccess } from '@zeromttr/utils/http';
+import { outboundTimeoutSignal } from './outbound-timeout.js';
 
 export interface LokiAdapterConfig {
+  timeoutMs?: number;
   baseUrl: string;
 }
 
@@ -23,6 +25,7 @@ export class LokiHttpAdapter implements LogsPort {
       limit: input.limit
     });
     const response = await fetch(url, {
+      signal: outboundTimeoutSignal(this.config.timeoutMs),
       headers: { [HTTP_HEADERS.ACCEPT]: CONTENT_TYPE.JSON }
     });
 
