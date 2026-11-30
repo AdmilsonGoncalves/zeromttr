@@ -9,6 +9,8 @@ slug: /
 
 O **ZeroMTTR** é uma plataforma autônoma de **Remediação de Incidentes e Governança Humana**. Quando um serviço monitorado apresenta degradação, o ZeroMTTR investiga automaticamente métricas, traces distribuídos, logs e mudanças recentes no código, propõe uma correção em um **Pull Request** (validado automaticamente quando o repositório alvo possui workflow de CI configurado) e solicita **aprovação humana por e-mail** — mantendo o controle final nas mãos do engenheiro de plantão.
 
+![War Room do ZeroMTTR em modo Live aguardando incidentes: fluxo de remediação, telemetria do serviço alvo, indicadores de TTD e TTPR e os painéis do Pull Request e do Post-Mortem](/img/war-room/zeromttr-war-room.pt-BR.png)
+
 :::important Governança Human-in-the-Loop
 O ZeroMTTR **não realiza merge automático de Pull Requests nem dispara redeploy em produção**. A aprovação pelo plantonista registra a decisão auditável e encerra o incidente; o merge final permanece sob controle explícito da equipe no GitHub. Veja todos os detalhes em **[Escopo, Limitações e Governança](/scope-and-limits)**.
 :::
