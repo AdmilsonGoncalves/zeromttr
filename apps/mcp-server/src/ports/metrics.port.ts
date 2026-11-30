@@ -1,11 +1,7 @@
+import type { ExecutePromqlRangeRequest } from '@zeromttr/contracts';
 import type { RawPromSeries } from '../domain/summarize-series.js';
 
-export interface PromqlQueryInput {
-  query: string;
-  start: string;
-  end: string;
-  step?: string;
-}
+export type PromqlQueryInput = ExecutePromqlRangeRequest;
 
 export interface MetricsQueryResult {
   rawBytes: number;

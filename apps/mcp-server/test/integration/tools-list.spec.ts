@@ -50,6 +50,45 @@ describe('MCP tools/list integration', () => {
     }
   });
 
+  it('should advertise the JSON Schema derived from the Zod input schemas', async () => {
+    const res = await listMcpTools(server);
+    const byName = new Map(
+      res.tools!.map(
+        (t: {
+          name: string;
+          inputSchema: {
+            $schema?: string;
+            required?: string[];
+            properties: Record<string, { description?: string }>;
+          };
+        }) => [t.name, t.inputSchema]
+      )
+    );
+
+    // Fields with a default stay optional for clients, and the draft marker is not leaked
+    expect(byName.get('execute_promql_range')?.required).toEqual(['query', 'start', 'end']);
+    expect(byName.get('inspect_git_deploy_diff')?.required).toEqual(['base_ref', 'head_ref']);
+    for (const schema of byName.values()) {
+      expect(schema?.$schema).toBeUndefined();
+    }
+
+    // Every property of the six tools whose fields were documented keeps its description
+    for (const name of [
+      'execute_promql_range',
+      'query_loki_logs',
+      'analyze_otel_trace',
+      'search_traces_by_traceql',
+      'inspect_git_deploy_diff',
+      'create_remediation_pr',
+      'annotate_grafana_incident'
+    ]) {
+      const properties = byName.get(name)?.properties ?? {};
+      for (const [field, definition] of Object.entries(properties)) {
+        expect(definition.description, `${name}.${field}`).toBeTruthy();
+      }
+    }
+  });
+
   it('should return 401 when calling tools/list without auth token', async () => {
     const res = await listMcpTools(server, '');
     expect(res.status).toBe(401);

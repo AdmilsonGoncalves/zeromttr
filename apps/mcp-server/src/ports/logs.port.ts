@@ -1,9 +1,5 @@
-export interface LokiQueryInput {
-  logql: string;
-  start: string;
-  end: string;
-  limit?: number;
-}
+import type { QueryLokiLogsRequest } from '@zeromttr/contracts';
+export type LokiQueryInput = QueryLokiLogsRequest;
 
 export interface LogsQueryResult {
   rawBytes: number;

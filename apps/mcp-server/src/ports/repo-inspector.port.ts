@@ -1,9 +1,5 @@
-export interface DeployDiffRequest {
-  base_ref: string;
-  head_ref: string;
-  service_path?: string;
-  suspect_keyword?: string;
-}
+import type { InspectGitDeployDiffRequest } from '@zeromttr/contracts';
+export type DeployDiffRequest = InspectGitDeployDiffRequest;
 
 export interface DeployDiffFile {
   filename: string;

@@ -1,13 +1,9 @@
+import type { SearchTracesByTraceqlRequest } from '@zeromttr/contracts';
 import { clamp, isEmpty, isFilled, nowIso } from '@zeromttr/utils';
 import type { TracesPort, TraceSearchResult } from '../ports/traces.port.js';
 import { validateTimeRange } from './validate-time-range.js';
 
-export interface SearchTracesByTraceQLInput {
-  query: string;
-  limit?: number;
-  start?: string;
-  end?: string;
-}
+export type SearchTracesByTraceQLInput = SearchTracesByTraceqlRequest;
 
 export interface SearchTracesByTraceQLOutput {
   query: string;

@@ -59,23 +59,21 @@ export type CollectedEvidence = z.infer<typeof CollectedEvidenceSchema>;
  */
 export const RcaAndPatchSynthesisSchema = z
   .object({
-    summary: z.string().min(1).describe('Resumo executivo do incidente em 1 parágrafo'),
+    summary: z.string().min(1).describe('Executive summary of the incident in 1 paragraph'),
     rootCause: z
       .string()
       .min(1)
-      .describe('Explicação técnica detalhada da causa raiz encontrada no código'),
-    evidenceRefs: z
-      .array(z.string())
-      .describe('Lista de referências de evidências (ex: trace_id, métrica, commit)'),
-    suspectFilePath: z.string().min(1).describe('Caminho do arquivo remediado'),
+      .describe('Detailed technical explanation of the root cause found in the code'),
+    evidenceRefs: z.array(z.string()).describe('List of evidence references'),
+    suspectFilePath: z.string().min(1).describe('Path of the remediated file'),
     patchedContent: z
       .string()
       .min(1)
-      .describe('Conteúdo integral do arquivo corrigido pronto para commit'),
+      .describe('Complete content of the fixed file ready to commit'),
     explanation: z
       .string()
       .min(1)
-      .describe('Explicação da alteração realizada no patch e como ela resolve o incidente')
+      .describe('Explanation of the change made in the patch and how it resolves the incident')
   })
   .strict();
 

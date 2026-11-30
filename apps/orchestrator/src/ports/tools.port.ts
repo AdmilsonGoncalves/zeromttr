@@ -1,4 +1,13 @@
-import type { ReasoningSource } from '../domain/rca-report.js';
+import type {
+  AnnotateGrafanaIncidentRequest,
+  AnalyzeOtelTraceRequest,
+  CreateRemediationPrRequest,
+  ExecutePromqlRangeRequest,
+  InspectGitDeployDiffRequest,
+  QueryLokiLogsRequest,
+  SearchTracesByTraceqlRequest,
+  SendPostMortemResendRequest
+} from '@zeromttr/contracts';
 
 export interface FinOpsData {
   rawBytesFetched: number;
@@ -7,12 +16,7 @@ export interface FinOpsData {
   estimatedTokensSaved: number;
 }
 
-export interface PromqlRangeInput {
-  query: string;
-  start: string;
-  end: string;
-  step?: string;
-}
+export type PromqlRangeInput = ExecutePromqlRangeRequest;
 
 export interface PromqlRangeOutput {
   seriesCount: number;
@@ -28,12 +32,7 @@ export interface PromqlRangeOutput {
   finops: FinOpsData;
 }
 
-export interface LokiQueryInput {
-  logql: string;
-  start: string;
-  end: string;
-  limit?: number;
-}
+export type LokiQueryInput = QueryLokiLogsRequest;
 
 export interface LokiQueryOutput {
   linesReturned: number;
@@ -45,9 +44,7 @@ export interface LokiQueryOutput {
   finops: FinOpsData;
 }
 
-export interface TraceAnalysisInput {
-  trace_id: string;
-}
+export type TraceAnalysisInput = AnalyzeOtelTraceRequest;
 
 export interface TraceSpanItem {
   spanId: string;
@@ -67,12 +64,7 @@ export interface TraceAnalysisOutput {
   servicesInvolved: string[];
 }
 
-export interface TraceQlInput {
-  query: string;
-  limit?: number;
-  start?: string;
-  end?: string;
-}
+export type TraceQlInput = SearchTracesByTraceqlRequest;
 
 export interface TraceQlOutput {
   traces: Array<{
@@ -83,12 +75,7 @@ export interface TraceQlOutput {
   }>;
 }
 
-export interface GitDeployDiffInput {
-  base_ref: string;
-  head_ref: string;
-  service_path?: string;
-  suspect_keyword?: string;
-}
+export type GitDeployDiffInput = InspectGitDeployDiffRequest;
 
 export interface GitDeployDiffOutput {
   suspectCommitSha: string;
@@ -102,15 +89,7 @@ export interface GitDeployDiffOutput {
   baselineFileContent?: string;
 }
 
-export interface CreateRemediationPrInput {
-  incident_id: string;
-  file_path: string;
-  patched_content: string;
-  blob_sha?: string;
-  title: string;
-  rca_markdown: string;
-  reasoning_source: ReasoningSource;
-}
+export type CreateRemediationPrInput = CreateRemediationPrRequest;
 
 export interface CreateRemediationPrOutput {
   branchName: string;
@@ -119,32 +98,14 @@ export interface CreateRemediationPrOutput {
   commitSha: string;
 }
 
-export interface SendPostMortemInput {
-  incident_id: string;
-  recipient_email?: string;
-  title: string;
-  rca_summary: string;
-  evidence_coverage: string;
-  reasoning_source: ReasoningSource;
-  blast_radius: string[];
-  regression_commit: string;
-  pull_request_url: string;
-  approve_url: string;
-  reject_url: string;
-  leaked_patterns_detected?: number;
-}
+export type SendPostMortemInput = SendPostMortemResendRequest;
 
 export interface SendPostMortemOutput {
   emailId: string;
   sentAt?: string;
 }
 
-export interface AnnotateGrafanaInput {
-  time?: number;
-  text: string;
-  tags?: string[];
-  pull_request_url?: string;
-}
+export type AnnotateGrafanaInput = AnnotateGrafanaIncidentRequest;
 
 export interface AnnotateGrafanaOutput {
   annotationId?: number;
