@@ -151,6 +151,7 @@ services:
       - '127.0.0.1:8000:8000'
     environment:
       - MCP_PORT=8000
+      - LOG_LEVEL=${LOG_LEVEL:-}
       - MCP_AUTH_TOKEN=${MCP_AUTH_TOKEN:-change-me-mcp-token}
       - PROMETHEUS_URL=http://prometheus:9090
       - LOKI_URL=http://loki:3100
@@ -216,6 +217,9 @@ services:
       - TURNSTILE_SITE_KEY=${TURNSTILE_SITE_KEY:-}
       - TURNSTILE_SECRET_KEY=${TURNSTILE_SECRET_KEY:-}
       - TURNSTILE_SESSION_SECONDS=${TURNSTILE_SESSION_SECONDS:-1800}
+      - TRUST_CLOUDFLARE_HEADERS=${TRUST_CLOUDFLARE_HEADERS:-false}
+      - LOG_LEVEL=${LOG_LEVEL:-}
+      - MCP_TIMEOUT_MS=${MCP_TIMEOUT_MS:-}
       - DEMO_COOLDOWN_MS=${DEMO_COOLDOWN_MS:-${SIMULATION_COOLDOWN_MS:-120000}}
       - GITHUB_TOKEN=${GITHUB_TOKEN:-}
       - TARGET_GITHUB_REPO=${TARGET_GITHUB_REPO:-https://github.com/AdmilsonGoncalves/zeromttr-demo-target}
