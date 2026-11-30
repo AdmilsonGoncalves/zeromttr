@@ -18,8 +18,9 @@ const LOG_LEVEL_WEIGHT: Record<LogLevel, number> = {
 
 const REDACTED_VALUE = '[REDACTED]';
 
+// The value stops at a quote too: inside a JSON message it must not swallow the next field and its credential marker
 const QUERY_SECRET_VALUE =
-  /([#&?](?:sig|approveSig|rejectSig|token|apiKey|secret)=)(?!["'])[^&\s]+/gi;
+  /([#&?](?:sig|approveSig|rejectSig|token|apiKey|secret)=)(?!["'])[^&\s"']+/gi;
 
 function sanitizeLogString(value: string): string {
   // A query value runs to the next `&` or whitespace, so mask it whole before the shared rules, which stop at `,` or
