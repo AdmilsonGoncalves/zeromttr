@@ -1,0 +1,2 @@
+# Synthetic fixture in the redaction tests (MY_API_KEY=abc123), not a real credential
+66e3d2293f0b560e1b7a46d099db5c829450fad5:libs/utils/test/unit/error.utils.spec.ts:generic-api-key:54
