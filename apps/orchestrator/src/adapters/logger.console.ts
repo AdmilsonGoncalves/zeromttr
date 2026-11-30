@@ -18,8 +18,14 @@ const LOG_LEVEL_WEIGHT: Record<LogLevel, number> = {
 
 const REDACTED_VALUE = '[REDACTED]';
 
+const QUERY_SECRET_VALUE =
+  /([#&?](?:sig|approveSig|rejectSig|token|apiKey|secret)=)(?!["'])[^&\s]+/gi;
+
 function sanitizeLogString(value: string): string {
-  return redactSecrets(value, { collapseWhitespace: false });
+  // A query value runs to the next `&` or whitespace, so mask it whole before the shared rules, which stop at `,` or
+  // `;`; quoted values are left to those rules
+  const queryRedacted = value.replace(QUERY_SECRET_VALUE, '$1[REDACTED]');
+  return redactSecrets(queryRedacted, { collapseWhitespace: false });
 }
 
 function resolveMinLevel(rawLevel?: string): LogLevel {

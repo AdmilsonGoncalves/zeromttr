@@ -81,4 +81,19 @@ describe('ConsoleJsonLogger', () => {
     expect(parsed.message).toContain('Bearer [REDACTED]');
     expect(parsed.message).toContain('sig=[REDACTED]');
   });
+
+  it('should mask a whole query value even when it contains commas or semicolons', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const logger = new ConsoleJsonLogger(LogLevel.INFO);
+
+    logger.warn({
+      event: OrchestratorLogEvent.RESEND_NOTIFICATION_DEGRADED,
+      message: 'GET /x?secret=alpha,beta&token=gamma;delta epsilon&keep=1'
+    });
+
+    const parsed = JSON.parse(String(warnSpy.mock.calls[0][0]));
+    expect(parsed.message).not.toMatch(/alpha|beta|gamma|delta/);
+    expect(parsed.message).toContain('secret=[REDACTED]');
+    expect(parsed.message).toContain('keep=1');
+  });
 });

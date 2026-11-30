@@ -89,6 +89,20 @@ describe('MCP tools/list integration', () => {
     }
   });
 
+  it('should advertise a trace id pattern that accepts upper and lower case hexadecimal', async () => {
+    const res = await listMcpTools(server);
+    const tool = res.tools!.find((t: { name: string }) => t.name === 'analyze_otel_trace') as {
+      inputSchema: { properties: { trace_id: { pattern: string } } };
+    };
+
+    // A JSON Schema validator applies the pattern without regex flags, so case must be spelled in the pattern itself
+    const advertised = new RegExp(tool.inputSchema.properties.trace_id.pattern);
+    expect(advertised.test('abcdef0123456789abcdef0123456789')).toBe(true);
+    expect(advertised.test('ABCDEF0123456789ABCDEF0123456789')).toBe(true);
+    expect(advertised.test('zzzzzf0123456789abcdef0123456789')).toBe(false);
+    expect(advertised.test('abcdef0123456789')).toBe(false);
+  });
+
   it('should return 401 when calling tools/list without auth token', async () => {
     const res = await listMcpTools(server, '');
     expect(res.status).toBe(401);

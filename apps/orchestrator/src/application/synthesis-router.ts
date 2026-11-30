@@ -62,7 +62,12 @@ export class SynthesisRouter {
     piiAudit: PiiAuditSummary;
   }> {
     const incidentId = incident.id;
-    const promptToAudit = JSON.stringify(evidence);
+    // Audit what the provider receives: the healthy baseline feeds only the deterministic fallback, so a match in it
+    // must not push an otherwise clean incident onto the fallback
+    const promptToAudit = JSON.stringify({
+      ...evidence,
+      gitDiff: evidence.gitDiff && { ...evidence.gitDiff, baselineFileContent: undefined }
+    });
     const piiAudit = PiiPromptGuard.inspectAndEnforceFailClosed(promptToAudit);
     const suspectFileContent = evidence.gitDiff?.suspectFileContent;
 

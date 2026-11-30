@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { FinOpsMetricsSchema } from './finops.schema.js';
 import { ReasoningSourceSchema } from '../llm/reasoning.schema.js';
 
-const TRACE_ID_REGEX = /^[0-9a-f]{32}$/i;
+// Explicit case-inclusive class: the JSON Schema derived for MCP clients drops regex flags such as `i`
+const TRACE_ID_REGEX = /^[0-9a-fA-F]{32}$/;
 
 // 1. execute_promql_range
 export const ExecutePromqlRangeInputSchema = z.object({
