@@ -55,7 +55,7 @@ A arquitetura atual foi desenhada como uma plataforma enxuta e _self-hosted_ de 
 - **Sem alta disponibilidade multi-nó:** orquestrador, servidor MCP e stack LGTM rodam em contêineres únicos via Docker Compose.
 - **Persistência enxuta:**
   - **Configurações operacionais e auditoria:** armazenadas em banco **SQLite local** no volume do orquestrador;
-  - **Histórico de incidentes:** persistido em arquivo JSON no volume do orquestrador (`INCIDENT_STORE_PATH`), mantendo todos os incidentes abertos e descartando primeiro os finalizados atualizados há mais tempo quando o total passa de 200; incidentes interrompidos no meio do pipeline por um reinício são marcados como `FAILED` na inicialização (sem banco relacional dedicado para histórico de longo prazo);
+  - **Histórico de incidentes:** persistido em arquivo JSON no volume do orquestrador (`INCIDENT_STORE_PATH`), mantendo todos os incidentes abertos e descartando primeiro os finalizados atualizados há mais tempo quando o total passa de 200 (a janela de cooldown e de supressão de repetição depende desse histórico e, com o armazenamento cheio de incidentes abertos, passa a ser de melhor esforço); incidentes interrompidos no meio do pipeline por um reinício são marcados como `FAILED` na inicialização (sem banco relacional dedicado para histórico de longo prazo);
   - **Métricas, logs e traces (stack LGTM):** retenção de curto prazo voltada à investigação operacional recente (padrão de 24 horas no Prometheus).
 
 ## 5. Separação entre Demonstração e Produção

@@ -188,6 +188,7 @@ describe('Adapters Unit Tests', () => {
     });
 
     it('should keep at most the retention limit by evicting the oldest terminal incidents first', async () => {
+      setIsolatedEnv({ INCIDENT_STORE_PATH: undefined });
       const repo = new FileIncidentRepository();
       const openIncident = new Incident({
         id: 'inc-retention-open',
@@ -217,6 +218,7 @@ describe('Adapters Unit Tests', () => {
     });
 
     it('should keep a recently finished incident when an older one is updated before the limit is reached', async () => {
+      setIsolatedEnv({ INCIDENT_STORE_PATH: undefined });
       const repo = new FileIncidentRepository();
       const buildIncident = (i: number, state: IncidentState) =>
         new Incident({

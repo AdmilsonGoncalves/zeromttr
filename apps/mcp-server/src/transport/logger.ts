@@ -1,6 +1,7 @@
 import { pino } from 'pino';
 
 const PINO_LEVELS: ReadonlySet<string> = new Set([
+  'silent',
   'fatal',
   'error',
   'warn',

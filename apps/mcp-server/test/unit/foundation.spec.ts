@@ -128,6 +128,7 @@ describe('resolveLogLevel', () => {
   it.each([
     ['unset', undefined, 'info'],
     ['a valid level', 'debug', 'debug'],
+    ['the silent level', 'silent', 'silent'],
     ['an upper-case level with spaces', ' WARN ', 'warn'],
     ['an unknown level', 'warning', 'info']
   ])('should resolve %s to a level pino accepts', (_label, raw, expected) => {

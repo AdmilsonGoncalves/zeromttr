@@ -1683,6 +1683,159 @@ describe('IncidentService', () => {
     }
   });
 
+  it('should retry the hydration on a terminal transition after an event invalidated the detail response', async () => {
+    const sse = installFakeEventSource();
+    const detailResolvers: Array<(res: Response) => void> = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          detailResolvers.push(resolve);
+        })
+    );
+    const fetchesOf = (id: string) =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).endsWith(`/api/incidents/${id}`)).length;
+    const at = '2026-11-29T21:00:00.000Z';
+
+    const service = new IncidentService();
+    try {
+      service.connectSse('http://localhost:8080');
+      service.currentIncident.set({
+        ...JSON.parse(JSON.stringify(MOCK_INCIDENT)),
+        id: 'inc-current-viewed'
+      });
+      sse.emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-missed',
+        from: IncidentState.RECEIVED,
+        to: IncidentState.INVESTIGATING,
+        at
+      });
+      sse.emit(IncidentEventType.FINOPS, { incidentId: 'inc-missed' });
+      detailResolvers[0]?.(
+        new Response(JSON.stringify({ ...MOCK_INCIDENT, id: 'inc-missed' }), { status: 200 })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      sse.emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-missed',
+        from: IncidentState.INVESTIGATING,
+        to: IncidentState.FAILED,
+        at
+      });
+
+      expect(fetchesOf('inc-missed')).toBe(2);
+    } finally {
+      service.disconnectSse();
+      fetchSpy.mockRestore();
+      sse.restore();
+    }
+  });
+
+  it('should not let a terminal transition replace the incident a later hydration selected', async () => {
+    const sse = installFakeEventSource();
+    const detailResolvers = new Map<string, (res: Response) => void>();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const id = String(input).split('/').pop() ?? '';
+      return new Promise<Response>((resolve) => {
+        detailResolvers.set(id, resolve);
+      });
+    });
+    const fetchesOf = (id: string) =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).endsWith(`/api/incidents/${id}`)).length;
+    const at = '2026-11-29T21:00:00.000Z';
+
+    const service = new IncidentService();
+    try {
+      service.connectSse('http://localhost:8080');
+      service.currentIncident.set({
+        ...JSON.parse(JSON.stringify(MOCK_INCIDENT)),
+        id: 'inc-current-viewed'
+      });
+      for (const incidentId of ['inc-a', 'inc-b']) {
+        sse.emit(IncidentEventType.TRANSITION, {
+          incidentId,
+          from: IncidentState.RECEIVED,
+          to: IncidentState.INVESTIGATING,
+          at
+        });
+      }
+      detailResolvers.get('inc-b')?.(
+        new Response(JSON.stringify({ ...MOCK_INCIDENT, id: 'inc-b' }), { status: 200 })
+      );
+      await vi.waitFor(() => expect(service.currentIncident()?.id).toBe('inc-b'));
+
+      sse.emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-a',
+        from: IncidentState.INVESTIGATING,
+        to: IncidentState.FAILED,
+        at
+      });
+
+      expect(fetchesOf('inc-a')).toBe(1);
+      expect(service.currentIncident()?.id).toBe('inc-b');
+    } finally {
+      service.disconnectSse();
+      fetchSpy.mockRestore();
+      sse.restore();
+    }
+  });
+
+  it('should ignore a startup incident list that a clearing reset has overtaken', async () => {
+    let resolveList: (res: Response) => void = () => undefined;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith('/api/incidents')) {
+        return new Promise<Response>((resolve) => {
+          resolveList = resolve;
+        });
+      }
+      if (url.endsWith('/api/demo/reset')) {
+        return Promise.resolve(new Response('{}', { status: 202 }));
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ ...MOCK_INCIDENT, id: 'inc-startup' }), { status: 200 })
+      );
+    });
+    const detailFetches = () =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).endsWith('/api/incidents/inc-startup'))
+        .length;
+
+    const service = new IncidentService();
+    try {
+      const startup = service.fetchIncidents('http://localhost:8080');
+      await vi.waitFor(() => expect(typeof resolveList).toBe('function'));
+      await service.resetChaos('http://localhost:8080', true);
+
+      resolveList(
+        new Response(JSON.stringify([{ ...MOCK_INCIDENT, id: 'inc-startup' }]), { status: 200 })
+      );
+      await startup;
+
+      expect(detailFetches()).toBe(0);
+      expect(service.currentIncident()).toBeNull();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('should not answer a different pending decision with the result of the first one', async () => {
+    const service = new IncidentService();
+    await service.fetchIncidents(baseUrl);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    const approve = service.simulateDecision(DecisionAction.APPROVE, baseUrl);
+    const reject = await service.simulateDecision(DecisionAction.REJECT, baseUrl);
+    const approved = await approve;
+
+    const simulateCalls = fetchSpy.mock.calls.filter(([url]) =>
+      String(url).endsWith('/api/demo/simulate-decision')
+    );
+    expect(simulateCalls).toHaveLength(1);
+    expect(approved.ok).toBe(true);
+    expect(reject.ok).toBe(false);
+    expect(reject.error).toContain('already in progress');
+    fetchSpy.mockRestore();
+  });
+
   it('should keep a newer hydration pending when a fetch from before an incident takeover settles', async () => {
     const sse = installFakeEventSource();
     const detailResolvers: Array<(res: Response) => void> = [];

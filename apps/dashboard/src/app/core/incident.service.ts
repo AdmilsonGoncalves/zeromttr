@@ -177,7 +177,10 @@ export class IncidentService {
   // Incidents whose latest detail fetch failed: their terminal transition must still retry the hydration
   private readonly failedHydrations = new Set<string>();
   private targetStatusPollPending = false;
-  private simulateDecisionInFlight: Promise<DemoActionResult> | null = null;
+  private simulateDecisionInFlight: { key: string; request: Promise<DemoActionResult> } | null =
+    null;
+  // Bumped by every reset that clears the selection, so a list response issued before it is not applied after
+  private selectionResetSeq = 0;
   readonly isTogglingTraffic = signal<boolean>(false);
   readonly awaitingIncidentStart = signal<boolean>(false);
   readonly liveWaitSeconds = signal<number>(0);
@@ -899,10 +902,15 @@ export class IncidentService {
    * Fetches the incident list and loads details for the most recent incident.
    */
   async fetchIncidents(baseUrl = ''): Promise<void> {
+    const resetSeqAtStart = this.selectionResetSeq;
     try {
       const res = await fetch(`${baseUrl}/api/incidents`);
       if (res.ok) {
         const incidents = (await res.json()) as IncidentDetail[];
+        // A reset that cleared the selection meanwhile must not be undone by this older list
+        if (resetSeqAtStart !== this.selectionResetSeq) {
+          return;
+        }
         if (isNonEmptyArray<IncidentDetail>(incidents)) {
           await this.fetchIncident(incidents[0].id, baseUrl);
         }
@@ -943,6 +951,14 @@ export class IncidentService {
     }
     const token = ++this.activeIncidentFetchToken;
     const generationAtStart = this.incidentUpdateGeneration.get(id) ?? 0;
+    // A new fetch takes over the selection: hydration records of other incidents are superseded, so their terminal
+    // events cannot replace the incident this fetch selects
+    for (const otherId of [...this.pendingHydrations.keys(), ...this.failedHydrations]) {
+      if (otherId !== id) {
+        this.pendingHydrations.delete(otherId);
+        this.failedHydrations.delete(otherId);
+      }
+    }
     // Tracked for every caller (startup, polling, SSE): a terminal transition mid-fetch must hydrate again
     const pendingTokens = this.pendingHydrations.get(id) ?? new Set<number>();
     pendingTokens.add(token);
@@ -963,6 +979,10 @@ export class IncidentService {
           this.failedHydrations.delete(id);
           this.currentIncident.set(detail);
           return true;
+        }
+        // An event for this incident invalidated the response: keep it eligible for a retry on its terminal event
+        if (token === this.activeIncidentFetchToken && !this.dismissedIncidentIds.has(id)) {
+          this.failedHydrations.add(id);
         }
         return false;
       }
@@ -1551,6 +1571,7 @@ export class IncidentService {
       }
       // A detail fetch still pending (e.g. at startup) must not re-select its incident while the new one is awaited
       this.activeIncidentFetchToken++;
+      this.selectionResetSeq++;
       this.pendingHydrations.clear();
       this.failedHydrations.clear();
 
@@ -1599,6 +1620,7 @@ export class IncidentService {
       if (clearIncident) {
         this.syncFallbackGeneration++;
         this.activeIncidentFetchToken++;
+        this.selectionResetSeq++;
         // An abandoned fetch must not be revived by a later terminal transition and re-select its incident
         this.pendingHydrations.clear();
         this.failedHydrations.clear();
@@ -1631,16 +1653,21 @@ export class IncidentService {
    * Simulates an on-call decision on the current incident in demo mode.
    */
   simulateDecision(action: IncidentDecisionAction, baseUrl = ''): Promise<DemoActionResult> {
-    // A repeated trigger (e.g. double click) reuses the pending request instead of sending a second POST
+    // A repeated trigger (e.g. double click) reuses the pending request instead of sending a second POST, but only for
+    // the very same decision: a different action or incident must never receive another decision's result
+    const key = `${this.currentIncident()?.id ?? ''}:${action}`;
     if (this.simulateDecisionInFlight) {
-      return this.simulateDecisionInFlight;
+      if (this.simulateDecisionInFlight.key === key) {
+        return this.simulateDecisionInFlight.request;
+      }
+      return Promise.resolve({ ok: false, error: 'Another decision is already in progress' });
     }
     this.isSimulatingDecision.set(true);
     const request = this.sendSimulatedDecision(action, baseUrl).finally(() => {
       this.simulateDecisionInFlight = null;
       this.isSimulatingDecision.set(false);
     });
-    this.simulateDecisionInFlight = request;
+    this.simulateDecisionInFlight = { key, request };
     return request;
   }
 
