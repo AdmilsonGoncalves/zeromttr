@@ -44,6 +44,36 @@ describe('WarRoomComponent', () => {
     ]);
   });
 
+  it('should register its demo actions on the facade it receives and drop them on destroy', () => {
+    const sharedFacade = createWithInjector(DemoSettingsFacade, [
+      { provide: IncidentService, useValue: incidentService }
+    ]);
+    const warRoom = createWithInjector(WarRoomComponent, [
+      { provide: I18nService, useValue: i18n },
+      { provide: IncidentService, useValue: incidentService },
+      { provide: DemoSettingsFacade, useValue: sharedFacade }
+    ]);
+    const chaosSpy = vi.spyOn(warRoom, 'onTriggerChaos').mockResolvedValue(undefined);
+
+    // Nothing handles the controls until the War Room registers itself
+    sharedFacade.triggerChaos();
+    expect(chaosSpy).not.toHaveBeenCalled();
+
+    warRoom.ngOnInit();
+    sharedFacade.triggerChaos();
+    expect(chaosSpy).toHaveBeenCalledTimes(1);
+
+    warRoom.ngOnDestroy();
+    sharedFacade.triggerChaos();
+    expect(chaosSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('should provide the facade once at the root, so the War Room and the demo controls share it', () => {
+    const provider = (DemoSettingsFacade as unknown as { ɵprov: { providedIn: string } }).ɵprov;
+
+    expect(provider.providedIn).toBe('root');
+  });
+
   it('should initialize, fetch demo config, and connect SSE on ngOnInit', () => {
     component.ngOnInit();
     expect(incidentService.connectSse).toHaveBeenCalled();
