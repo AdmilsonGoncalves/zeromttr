@@ -13,7 +13,7 @@ import { IncidentState } from '../domain/incident-state.js';
 import { OrchestratorLogEvent } from '../domain/log-enums.js';
 import type { ReasoningSource } from '../domain/rca-report.js';
 import type { IncidentRepository } from '../ports/incident-repository.port.js';
-import type { ToolsPort, SendPostMortemOutput } from '../ports/tools.port.js';
+import type { NotificationToolsPort, SendPostMortemOutput } from '../ports/tools.port.js';
 import type { Clock } from '../ports/clock.port.js';
 import type { EventBroadcasterPort } from '../ports/event-broadcaster.port.js';
 import type { LoggerPort } from '../ports/logger.port.js';
@@ -31,7 +31,7 @@ export interface NotifyOnCallResult {
 export class NotifyOnCall {
   public constructor(
     private readonly repository: IncidentRepository,
-    private readonly tools: ToolsPort,
+    private readonly tools: NotificationToolsPort,
     private readonly clock: Clock,
     private readonly broadcaster: EventBroadcasterPort,
     private readonly hmacSecret: string,

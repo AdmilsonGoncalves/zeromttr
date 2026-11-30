@@ -22,7 +22,11 @@ import { PiiPromptGuard } from '../domain/pii-prompt-guard.js';
 import { calculateEvidenceCoverage } from '../domain/evidence-coverage.js';
 import type { RcaReport, ReasoningSource, SpanNode } from '../domain/rca-report.js';
 import type { IncidentRepository } from '../ports/incident-repository.port.js';
-import type { CreateRemediationPrOutput, ToolsPort } from '../ports/tools.port.js';
+import type {
+  AnnotationToolsPort,
+  CreateRemediationPrOutput,
+  GitToolsPort
+} from '../ports/tools.port.js';
 import type {
   CollectedEvidence,
   PatchSyntaxValidatorPort,
@@ -225,7 +229,7 @@ function buildRcaReport(
 export class DispatchRemediation {
   public constructor(
     private readonly repository: IncidentRepository,
-    private readonly tools: ToolsPort,
+    private readonly tools: GitToolsPort & AnnotationToolsPort,
     private readonly llmAdapter: ReasoningPort,
     private readonly fallbackAdapter: ReasoningPort,
     private readonly broadcaster: EventBroadcasterPort,

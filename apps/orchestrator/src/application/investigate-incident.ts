@@ -5,7 +5,7 @@ import { OrchestratorLogEvent } from '../domain/log-enums.js';
 import type { SpanNode } from '../domain/rca-report.js';
 import type { IncidentRepository } from '../ports/incident-repository.port.js';
 import type {
-  ToolsPort,
+  TelemetryToolsPort,
   PromqlRangeOutput,
   LokiQueryOutput,
   TraceAnalysisOutput
@@ -37,7 +37,7 @@ export interface InvestigateResult {
 export class InvestigateIncident {
   public constructor(
     private readonly repository: IncidentRepository,
-    private readonly tools: ToolsPort,
+    private readonly tools: TelemetryToolsPort,
     private readonly targetStatusPort: TargetStatusPort,
     private readonly broadcaster: EventBroadcasterPort,
     private readonly logger?: LoggerPort

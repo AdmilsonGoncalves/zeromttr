@@ -10,7 +10,7 @@ import { OrchestratorLogEvent } from '../domain/log-enums.js';
 import type { EventBroadcasterPort } from '../ports/event-broadcaster.port.js';
 import type { IncidentRepository } from '../ports/incident-repository.port.js';
 import type { LoggerPort } from '../ports/logger.port.js';
-import type { ToolsPort } from '../ports/tools.port.js';
+import type { AnnotationToolsPort } from '../ports/tools.port.js';
 import { broadcastTransition } from './broadcast-transition.js';
 
 export class InvalidDecisionSignatureError extends Error {
@@ -50,7 +50,7 @@ export interface ApplyDecisionOptions {
  */
 export async function applyIncidentDecision(
   repository: IncidentRepository,
-  tools: ToolsPort,
+  tools: AnnotationToolsPort,
   broadcaster: EventBroadcasterPort,
   logger: LoggerPort | undefined,
   options: ApplyDecisionOptions

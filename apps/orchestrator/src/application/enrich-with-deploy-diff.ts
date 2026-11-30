@@ -7,7 +7,7 @@ import {
 } from '../domain/incident-enums.js';
 import { IncidentState } from '../domain/incident-state.js';
 import type { IncidentRepository } from '../ports/incident-repository.port.js';
-import type { ToolsPort, GitDeployDiffOutput } from '../ports/tools.port.js';
+import type { GitToolsPort, GitDeployDiffOutput } from '../ports/tools.port.js';
 import type { EventBroadcasterPort } from '../ports/event-broadcaster.port.js';
 import { broadcastTransition } from './broadcast-transition.js';
 
@@ -22,7 +22,7 @@ export type DiffTargetSettings = Pick<
 export class EnrichWithDeployDiff {
   public constructor(
     private readonly repository: IncidentRepository,
-    private readonly tools: ToolsPort,
+    private readonly tools: GitToolsPort,
     private readonly broadcaster: EventBroadcasterPort,
     private readonly servicePath: string = 'apps/target-app-demo',
     private readonly getDiffSettings?: () => DiffTargetSettings,

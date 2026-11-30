@@ -150,13 +150,33 @@ export interface AnnotateGrafanaOutput {
   success: boolean;
 }
 
-export interface ToolsPort {
+/** Metrics, logs and traces read from the LGTM stack. */
+export interface TelemetryToolsPort {
   executePromqlRange(input: PromqlRangeInput): Promise<PromqlRangeOutput>;
   queryLokiLogs(input: LokiQueryInput): Promise<LokiQueryOutput>;
   analyzeOtelTrace(input: TraceAnalysisInput): Promise<TraceAnalysisOutput>;
   searchTracesByTraceQL(input: TraceQlInput): Promise<TraceQlOutput>;
+}
+
+/** Source repository access: deploy diff inspection and hotfix pull requests. */
+export interface GitToolsPort {
   inspectGitDeployDiff(input: GitDeployDiffInput): Promise<GitDeployDiffOutput>;
   createRemediationPr(input: CreateRemediationPrInput): Promise<CreateRemediationPrOutput>;
+}
+
+/** On-call notification delivery. */
+export interface NotificationToolsPort {
   sendPostMortemResend(input: SendPostMortemInput): Promise<SendPostMortemOutput>;
+}
+
+/** Incident annotations published on the Grafana dashboards. */
+export interface AnnotationToolsPort {
   annotateGrafanaIncident(input: AnnotateGrafanaInput): Promise<AnnotateGrafanaOutput>;
 }
+
+/**
+ * The eight MCP tools as a whole. Use cases depend on the narrow port they actually call; only the MCP client adapter
+ * and the composition root deal with the full set.
+ */
+export interface ToolsPort
+  extends TelemetryToolsPort, GitToolsPort, NotificationToolsPort, AnnotationToolsPort {}

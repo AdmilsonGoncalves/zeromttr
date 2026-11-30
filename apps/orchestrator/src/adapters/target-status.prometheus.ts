@@ -2,7 +2,7 @@ import { isNumber, parseNumber, round } from '@zeromttr/utils';
 import { OrchestratorDefault, TargetHealthStatus } from '../domain/incident-enums.js';
 import { resolveTargetRepoUrl } from '../domain/target-repo-url.js';
 import type { TargetStatus, TargetStatusPort } from '../ports/target-status.port.js';
-import type { PromqlRangeOutput, ToolsPort } from '../ports/tools.port.js';
+import type { PromqlRangeOutput, TelemetryToolsPort } from '../ports/tools.port.js';
 import { HttpTargetStatusAdapter } from './target-status.http.js';
 
 export interface PrometheusTargetStatusConfig {
@@ -148,12 +148,12 @@ function evaluatePrometheusTelemetry(
  */
 export class PrometheusTargetStatusAdapter implements TargetStatusPort {
   public constructor(
-    private readonly toolsPort: ToolsPort,
+    private readonly toolsPort: TelemetryToolsPort,
     private readonly config: PrometheusTargetStatusConfig = {}
   ) {}
 
   /**
-   * Queries Prometheus via `ToolsPort` for throughput, 5xx ratio, and p95 latency without requiring target API endpoints.
+   * Queries Prometheus via `TelemetryToolsPort` for throughput, 5xx ratio, and p95 latency without requiring target API endpoints.
    */
   public async getStatus(): Promise<TargetStatus> {
     const metadata = resolveTargetMetadata(this.config);
@@ -183,7 +183,7 @@ export class PrometheusTargetStatusAdapter implements TargetStatusPort {
  * Selects the configured `TargetStatusPort` provider (`manifest` or `prometheus`).
  */
 export function createTargetStatusPort(
-  toolsPort: ToolsPort,
+  toolsPort: TelemetryToolsPort,
   config?: PrometheusTargetStatusConfig
 ): TargetStatusPort {
   const provider = (process.env.TARGET_STATUS_PROVIDER || 'manifest').trim().toLowerCase();
