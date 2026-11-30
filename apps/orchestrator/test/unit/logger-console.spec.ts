@@ -140,4 +140,34 @@ describe('ConsoleJsonLogger', () => {
     expect(parsed.message).not.toContain('abc');
     expect(parsed.message).not.toContain('top-secret');
   });
+
+  it('should mask a whole query value that contains a double quote', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const logger = new ConsoleJsonLogger(LogLevel.INFO);
+
+    logger.warn({
+      event: OrchestratorLogEvent.RESEND_NOTIFICATION_DEGRADED,
+      message: 'GET /x?token=ab"zz9&keep=1'
+    });
+
+    const parsed = JSON.parse(String(warnSpy.mock.calls[0][0]));
+    expect(parsed.message).not.toContain('zz9');
+    expect(parsed.message).toContain('token=[REDACTED]');
+    expect(parsed.message).toContain('keep=1');
+  });
+
+  it('should keep masking a camel-case credential field that follows a query token', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const logger = new ConsoleJsonLogger(LogLevel.INFO);
+
+    logger.warn({
+      event: OrchestratorLogEvent.RESEND_NOTIFICATION_DEGRADED,
+      message: '{"url":"/x?token=abc","accessToken":"plain-value","clientSecret":"other-value"}'
+    });
+
+    const parsed = JSON.parse(String(warnSpy.mock.calls[0][0]));
+    expect(parsed.message).not.toContain('abc');
+    expect(parsed.message).not.toContain('plain-value');
+    expect(parsed.message).not.toContain('other-value');
+  });
 });

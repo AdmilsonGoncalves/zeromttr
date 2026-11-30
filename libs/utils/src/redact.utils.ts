@@ -1,7 +1,8 @@
 // Includes the HMAC decision signatures, which must never leave the email fragment. Matched after `_` too, so
-// prefixed environment names such as GITHUB_TOKEN or MY_API_KEY are covered
+// prefixed environment names such as GITHUB_TOKEN or MY_API_KEY are covered. The camel-case names are listed because the
+// lookbehind rejects a name glued to the letter before it, so `accessToken` would not match `token` on its own
 const SECRET_KEY_NAMES =
-  'access_token|refresh_token|id_token|api_key|apikey|key|token|secret|password|client_secret|approveSig|rejectSig|sig';
+  'access_token|accessToken|refresh_token|refreshToken|id_token|idToken|api_key|apikey|key|token|secret|password|client_secret|clientSecret|approveSig|rejectSig|sig';
 
 export interface RedactSecretsOptions {
   /** Collapse runs of whitespace into one space and trim the result (default: true). */

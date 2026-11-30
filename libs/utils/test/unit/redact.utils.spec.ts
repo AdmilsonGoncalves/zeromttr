@@ -27,6 +27,16 @@ describe('redactSecrets', () => {
     ],
     ['a quoted approve signature', '{"approveSig":"abc123"}', '{"approveSig":"[REDACTED]"}'],
     [
+      'camel-case credential fields',
+      '{"accessToken":"abc123","refreshToken":"def456","idToken":"ghi789","clientSecret":"jkl012"}',
+      '{"accessToken":"[REDACTED]","refreshToken":"[REDACTED]","idToken":"[REDACTED]","clientSecret":"[REDACTED]"}'
+    ],
+    [
+      'an unquoted camel-case credential',
+      'accessToken=abc123&page=2',
+      'accessToken=[REDACTED]&page=2'
+    ],
+    [
       'a prefixed environment token',
       'GITHUB_TOKEN=abc123 rejected',
       'GITHUB_TOKEN=[REDACTED] rejected'
