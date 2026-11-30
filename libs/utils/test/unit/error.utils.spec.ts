@@ -41,6 +41,12 @@ describe('error.utils', () => {
       ['an unquoted number after a quoted key', '{"password":123456}', '{"password":[REDACTED]}'],
       ['an unquoted value after a single-quoted key', "{'token': abc123}", "{'token': [REDACTED]}"],
       [
+        'a decision signature in a signed link',
+        'Resend 422: /decision/inc-1#action=approve&amp;sig=abc123&amp;exp=2000000000',
+        'Resend 422: /decision/inc-1#action=approve&amp;sig=[REDACTED]&amp;exp=2000000000'
+      ],
+      ['a quoted approve signature', '{"approveSig":"abc123"}', '{"approveSig":"[REDACTED]"}'],
+      [
         'a bearer credential after a quoted key',
         '{"token":Bearer abc123}',
         '{"token":[REDACTED] [REDACTED]}'
@@ -62,6 +68,38 @@ describe('error.utils', () => {
         expect(redacted).toBe(expected);
       }
     );
+
+    it.each([
+      ['double', 'GitHub 401: password: "hunter2 rest of', 'GitHub 401: password: "[REDACTED]'],
+      ['single', "GitHub 401: {'secret':'hunter2 rest of", `GitHub 401: {'secret':"[REDACTED]`],
+      ['escaped quote', String.raw`{"token":"abc\"hunter2`, `{"token":"[REDACTED]`],
+      ['trailing backslash', '{"token":"hunter2\\', `{"token":"[REDACTED]`]
+    ])(
+      'should redact a %s-quoted secret cut off before its closing quote',
+      (_label, input, expected) => {
+        const redacted = redactSecrets(input);
+
+        expect(redacted).not.toContain('hunter2');
+        expect(redacted).toBe(expected);
+      }
+    );
+
+    it('should keep the text after a closed secret when another quote follows later', () => {
+      expect(redactSecrets('{"password":"hunter2"} retry "later"')).toBe(
+        '{"password":"[REDACTED]"} retry "later"'
+      );
+    });
+
+    it.each([
+      ['an alphanumeric run', 'a'.repeat(256 * 1024)],
+      ['a dotted run', 'a.'.repeat(128 * 1024)]
+    ])('should redact a 256 KiB message made of %s in linear time', (_label, input) => {
+      const startedAt = performance.now();
+
+      expect(redactSecrets(input)).toBe(input);
+      // A quadratic scan takes tens of seconds here; the bound only fails on that regression
+      expect(performance.now() - startedAt).toBeLessThan(1000);
+    });
 
     it('should collapse whitespace and keep harmless text intact', () => {
       expect(redactSecrets('  MCP tool   timed out\n after 10s  ')).toBe(

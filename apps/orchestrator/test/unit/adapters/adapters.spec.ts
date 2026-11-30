@@ -215,6 +215,37 @@ describe('Adapters Unit Tests', () => {
       expect(await repo.findById(`inc-retention-${MAX_RETAINED_INCIDENTS}`)).not.toBeNull();
     });
 
+    it('should keep a recently finished incident when an older one is updated before the limit is reached', async () => {
+      const repo = new FileIncidentRepository();
+      const buildIncident = (i: number, state: IncidentState) =>
+        new Incident({
+          id: `inc-recency-${i}`,
+          service: 'api-pagamentos-core',
+          severity: 'critical',
+          fingerprint: `alert:recency-${i}`,
+          state
+        });
+      await repo.save(buildIncident(0, IncidentState.NOTIFIED));
+      for (let i = 1; i < MAX_RETAINED_INCIDENTS; i++) {
+        await repo.save(buildIncident(i, IncidentState.FAILED));
+      }
+
+      // The first incident is rejected now, then a new incident pushes the store over the limit
+      const rejected = await repo.findById('inc-recency-0');
+      if (!rejected) {
+        throw new Error('expected the notified incident to be stored');
+      }
+      rejected.transition(IncidentState.REJECTED);
+      await repo.save(rejected);
+      await repo.save(buildIncident(MAX_RETAINED_INCIDENTS, IncidentState.FAILED));
+
+      expect((await repo.findAll()).length).toBe(MAX_RETAINED_INCIDENTS);
+      expect((await repo.findLatestByFingerprint('alert:recency-0'))?.state).toBe(
+        IncidentState.REJECTED
+      );
+      expect(await repo.findById('inc-recency-1')).toBeNull();
+    });
+
     it('should keep the decision expiry of a notified incident after reload', async () => {
       const repo = new FileIncidentRepository(tempFile);
       const incident = new Incident({

@@ -179,6 +179,9 @@ export class FileIncidentRepository implements IncidentRepository {
    * Saves an incident in memory and atomically persists the store to disk when configured.
    */
   public async save(incident: Incident): Promise<void> {
+    // Re-inserted so the Map stays in last-update order: eviction then drops the least recently updated incidents,
+    // never one that just finished and still drives its fingerprint's cooldown or repeat suppression
+    this.store.delete(incident.id);
     this.store.set(incident.id, incident);
     this.evictOldestTerminalIncidents(incident.id);
     if (this.filePath) {
@@ -203,7 +206,7 @@ export class FileIncidentRepository implements IncidentRepository {
   }
 
   /**
-   * Bounds the store (and the persisted file rewritten on every save) by dropping the oldest finished incidents;
+   * Bounds the store (and the persisted file rewritten on every save) by dropping the least recently updated finished incidents;
    * open incidents and the one being saved are never evicted.
    */
   private evictOldestTerminalIncidents(savedId: string): void {

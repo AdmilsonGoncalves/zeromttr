@@ -190,8 +190,8 @@ export class IncidentService {
   readonly isResetting = signal<boolean>(false);
   readonly isSimulatingDecision = signal<boolean>(false);
   private targetStatusRequestSeq = 0;
-  // Pending detail fetches per incident started by SSE hydration (a count, so an older fetch cannot clear a newer one)
-  private readonly pendingHydrations = new Map<string, number>();
+  // Fetch tokens of in-flight detail requests per incident: each request releases only its own token
+  private readonly pendingHydrations = new Map<string, Set<number>>();
   private targetStatusPollPending = false;
   private simulateDecisionInFlight: Promise<DemoActionResult> | null = null;
   readonly isTogglingTraffic = signal<boolean>(false);
@@ -964,7 +964,9 @@ export class IncidentService {
     const token = ++this.activeIncidentFetchToken;
     const generationAtStart = this.incidentUpdateGeneration.get(id) ?? 0;
     // Tracked for every caller (startup, polling, SSE): a terminal transition mid-fetch must hydrate again
-    this.pendingHydrations.set(id, (this.pendingHydrations.get(id) ?? 0) + 1);
+    const pendingTokens = this.pendingHydrations.get(id) ?? new Set<number>();
+    pendingTokens.add(token);
+    this.pendingHydrations.set(id, pendingTokens);
     try {
       const res = await fetch(`${baseUrl}/api/incidents/${encodeURIComponent(id)}`);
       if (token !== this.activeIncidentFetchToken || this.dismissedIncidentIds.has(id)) {
@@ -993,10 +995,9 @@ export class IncidentService {
       }
       return false;
     } finally {
-      const remaining = (this.pendingHydrations.get(id) ?? 0) - 1;
-      if (remaining > 0) {
-        this.pendingHydrations.set(id, remaining);
-      } else {
+      // A request settling after a clear finds no token of its own, so a newer request's entry survives
+      const tokens = this.pendingHydrations.get(id);
+      if (tokens?.delete(token) && tokens.size === 0) {
         this.pendingHydrations.delete(id);
       }
     }
@@ -1573,6 +1574,9 @@ export class IncidentService {
       if (previousIncident) {
         this.dismissedIncidentIds.add(previousIncident.id);
       }
+      // A detail fetch still pending (e.g. at startup) must not re-select its incident while the new one is awaited
+      this.activeIncidentFetchToken++;
+      this.pendingHydrations.clear();
 
       this.clearVisualStateQueue();
       this.chaosTriggeredAtMs = Date.now();
@@ -1619,6 +1623,8 @@ export class IncidentService {
       if (clearIncident) {
         this.syncFallbackGeneration++;
         this.activeIncidentFetchToken++;
+        // An abandoned fetch must not be revived by a later terminal transition and re-select its incident
+        this.pendingHydrations.clear();
         const current = this.currentIncident();
         if (current) {
           this.dismissedIncidentIds.add(current.id);
