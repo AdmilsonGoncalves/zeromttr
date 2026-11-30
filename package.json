@@ -8,9 +8,9 @@
   },
   "scripts": {
     "prepare": "husky",
-    "check:workspace": "prettier --check . && nx run-many -t lint,typecheck,test,build --parallel=4",
+    "check:workspace": "prettier --check . && NX_LOAD_DOT_ENV_FILES=false nx run-many -t lint,typecheck,test,build --parallel=4",
     "lint:workspace": "nx run-many -t lint",
-    "test:workspace": "nx run-many -t test",
+    "test:workspace": "NX_LOAD_DOT_ENV_FILES=false nx run-many -t test",
     "build:workspace": "nx run-many -t build",
     "dashboard:mock": "pnpm --filter @zeromttr/utils --filter @zeromttr/contracts run build && pnpm --filter @zeromttr/dashboard run mock",
     "dashboard:dev": "pnpm --filter @zeromttr/dashboard run dev",
