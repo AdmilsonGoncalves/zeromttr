@@ -127,7 +127,9 @@ export const PT_TRANSLATIONS: TranslationDictionary = {
   resendDegradedBody:
     'A API do Resend recusou o domínio remetente configurado (HTTP 403/erro de entrega). O incidente permanece ativo para decisão simulada no painel.',
   awaitingDecisionBadge: 'Aguardando decisão via link HMAC enviado por e-mail ao plantonista',
-  simulateDecisionBtn: 'Aprovar Hotfix (Plantonista)',
+  decisionMenuBtn: 'Aprovar ou rejeitar',
+  simulateDecisionBtn: 'Aprovar Hotfix',
+  simulateRejectionBtn: 'Rejeitar Hotfix',
   decisionPageTitle: 'Confirmação de Decisão de Remediação',
   decisionIncidentIdLabel: 'ID do Incidente:',
   decisionRequestedActionLabel: 'Ação Solicitada:',
@@ -198,7 +200,9 @@ export const PT_TRANSLATIONS: TranslationDictionary = {
   tooltipUserManual: 'Manual de instruções',
   tooltipViewPr: 'Abre o Pull Request de hotfix gerado automaticamente no GitHub.',
   tooltipSimulateDecision:
-    'Registra a aprovação do plantonista diretamente pelo painel (em produção, a confirmação exige o link HMAC enviado por e-mail).',
+    'Registra a aprovação ou a rejeição do plantonista diretamente pelo painel (em produção, a confirmação exige o link HMAC enviado por e-mail).',
+  tooltipSimulateBlockedDegraded:
+    'Alvo já degradado: o alerta do Grafana continua ativo e não dispara de novo. Use Restaurar Serviço e aguarde ~30s para simular outro incidente.',
 
   // === Toasts & Notifications ===
   toastLiveKeyRequiredSummary: 'Chave Live inválida ou não informada',
@@ -225,6 +229,9 @@ export const PT_TRANSLATIONS: TranslationDictionary = {
   toastDecisionApprovedSummary: 'Hotfix aprovado',
   toastDecisionApprovedDetail:
     'Aprovação registrada e incidente resolvido. Os dados permanecem na tela para inspeção.',
+  toastDecisionRejectedSummary: 'Hotfix rejeitado',
+  toastDecisionRejectedDetail:
+    'Rejeição registrada e incidente encerrado. O serviço continua degradado: use Restaurar Serviço para simular outro incidente.',
   toastHealthyTrafficStartedSummary: 'Tráfego saudável ativado',
   toastHealthyTrafficStartedDetail:
     'Requisições saudáveis contínuas sendo enviadas para {{service}}.',

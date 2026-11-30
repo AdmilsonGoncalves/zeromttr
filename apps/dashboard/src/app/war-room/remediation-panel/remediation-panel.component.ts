@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   EventEmitter,
+  HostListener,
   Input,
   Output,
   SecurityContext,
@@ -62,14 +63,61 @@ export class RemediationPanelComponent {
   @Input()
   set simulationLockedByTurnstile(value: boolean) {
     this.simulationLockedByTurnstileSignal.set(value);
+    if (value) {
+      this.closeDecision();
+    }
   }
 
   @Input()
   set isSimulatingDecision(value: boolean) {
     this.isSimulatingDecisionSignal.set(value);
+    if (value) {
+      this.closeDecision();
+    }
   }
 
   @Output() readonly simulateDecision = new EventEmitter<void>();
+  @Output() readonly simulateRejection = new EventEmitter<void>();
+
+  /** Approve and reject live under one Decision button, which expands in place into the two options. */
+  readonly isDecisionOpenSignal = signal<boolean>(false);
+
+  openDecision(): void {
+    if (this.simulationLockedByTurnstileSignal() || this.isSimulatingDecisionSignal()) {
+      return;
+    }
+    this.isDecisionOpenSignal.set(true);
+  }
+
+  closeDecision(): void {
+    this.isDecisionOpenSignal.set(false);
+  }
+
+  chooseDecision(action: 'approve' | 'reject'): void {
+    this.closeDecision();
+    if (action === 'approve') {
+      this.simulateDecision.emit();
+      return;
+    }
+    this.simulateRejection.emit();
+  }
+
+  /** A press outside the two options dismisses them; presses on the options themselves are left alone. */
+  @HostListener('document:pointerdown', ['$event'])
+  onDecisionPointerDown(event: Event): void {
+    if (!this.isDecisionOpenSignal()) {
+      return;
+    }
+    const target = event.target as { closest?: (selector: string) => unknown } | null;
+    if (!target?.closest?.('[data-decision-actions]')) {
+      this.closeDecision();
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  onDecisionEscape(): void {
+    this.closeDecision();
+  }
 
   readonly prBadge = computed<PrBadgeConfig>(() => {
     const incident = this.incidentSignal();

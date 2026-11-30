@@ -199,6 +199,29 @@ describe('WarRoomComponent', () => {
     );
   });
 
+  it('should send a rejection from the War Room and tell the user, or report why it failed', async () => {
+    const simSpy = vi
+      .spyOn(incidentService, 'simulateDecision')
+      .mockResolvedValueOnce({ ok: true, status: 200 })
+      .mockResolvedValueOnce({ ok: false, status: 403, error: 'Forbidden' });
+    const toastSpy = vi.spyOn(component.messageService, 'add');
+
+    await component.onSimulateRejection();
+    expect(simSpy).toHaveBeenCalledWith('reject');
+    expect(toastSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        // Red like the Reject button, even though a rejection is a deliberate outcome and not a failure
+        severity: 'error',
+        summary: i18n.t('toastDecisionRejectedSummary')
+      })
+    );
+
+    toastSpy.mockClear();
+    await component.onSimulateRejection();
+    expect(toastSpy).toHaveBeenCalledTimes(1);
+    expect(toastSpy).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
+  });
+
   it('should display error or warning toast on 403, 429 and network errors from demo actions', async () => {
     const toastSpy = vi.spyOn(component.messageService, 'add');
 

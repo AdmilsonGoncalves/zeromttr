@@ -69,6 +69,11 @@ export class DemoSettingsComponent {
       this.targetStatusSignal()?.status === TargetHealthStatus.DEGRADED
   );
 
+  /** A degraded live target already has its alert firing: a new chaos would only wait for the Grafana repeat. */
+  readonly isSimulateBlockedByDegradedTargetSignal = computed<boolean>(
+    () => this.isLiveMode() && this.targetStatusSignal()?.status === TargetHealthStatus.DEGRADED
+  );
+
   readonly canSimulateChaos = computed<boolean>(() => {
     if (!this.demoModeEnabledSignal()) {
       return false;

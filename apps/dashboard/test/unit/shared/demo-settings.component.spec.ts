@@ -120,6 +120,46 @@ describe('DemoSettingsComponent', () => {
     expect(component.displayedLiveDemoKey()).toBe('persisted-local-storage-key');
   });
 
+  it('should block simulating an incident only in live mode while the target is degraded', () => {
+    const status = (health: TargetHealthStatus) => ({
+      status: health,
+      service: 'api-pagamentos-core',
+      version: 'v2.14.8',
+      previousHealthyVersion: 'v2.14.7',
+      capabilities: { chaosSimulation: true, healthyTrafficToggle: true },
+      rawEdgeLogPreCollector: 'raw'
+    });
+
+    component.activeMode = IncidentExecutionMode.LIVE;
+    component.targetStatus = status(TargetHealthStatus.HEALTHY);
+    expect(component.isSimulateBlockedByDegradedTargetSignal()).toBe(false);
+
+    component.targetStatus = status(TargetHealthStatus.DEGRADED);
+    expect(component.isSimulateBlockedByDegradedTargetSignal()).toBe(true);
+
+    // Replay never degrades the real target, so it is never blocked
+    component.activeMode = IncidentExecutionMode.REPLAY;
+    expect(component.isSimulateBlockedByDegradedTargetSignal()).toBe(false);
+
+    // An unknown or unreachable status must not lock the button
+    component.activeMode = IncidentExecutionMode.LIVE;
+    component.targetStatus = status(TargetHealthStatus.UNREACHABLE);
+    expect(component.isSimulateBlockedByDegradedTargetSignal()).toBe(false);
+    component.targetStatus = null;
+    expect(component.isSimulateBlockedByDegradedTargetSignal()).toBe(false);
+  });
+
+  it('should disable simulate with an explaining tooltip but keep restore available when degraded', () => {
+    const html = readFileSync(DEMO_SETTINGS_TEMPLATE_PATH, 'utf8');
+    expect(html).toContain('isSimulateBlockedByDegradedTargetSignal()');
+    expect(html).toContain('tooltipSimulateBlockedDegraded');
+
+    const restoreDisabled = html
+      .slice(html.indexOf("i18n.t('restoreService')"))
+      .split('(onClick)')[0];
+    expect(restoreDisabled).not.toContain('isSimulateBlockedByDegradedTargetSignal');
+  });
+
   it('should_block_starting_healthy_traffic_while_target_is_degraded_unless_already_active', () => {
     expect(component.isHealthyTrafficStartBlockedSignal()).toBe(false);
 

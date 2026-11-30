@@ -120,12 +120,95 @@ describe('RemediationPanelComponent', () => {
 
     const html = readFileSync(REMEDIATION_TEMPLATE_PATH, 'utf8');
     expect(html).toContain('@if (demoModeEnabledSignal())');
-    expect(html).toContain('simulateDecisionBtn');
+    expect(html).toContain('decisionMenuBtn');
 
     const spy = vi.fn();
     component.simulateDecision.subscribe(spy);
     component.simulateDecision.emit();
     expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('should replace the Decision button by approve and reject side by side, in the same space', () => {
+    const html = readFileSync(REMEDIATION_TEMPLATE_PATH, 'utf8');
+    expect(html).toContain("i18n.t('decisionMenuBtn')");
+    expect(html).not.toContain('<p-menu');
+    expect(html).toContain('data-decision-actions');
+    expect(html).toContain('flex gap-2');
+    expect(html).toContain('severity="success"');
+    expect(html).toContain('severity="danger"');
+    expect(html).toContain('(onClick)="chooseDecision(\'approve\')"');
+    expect(html).toContain('(onClick)="chooseDecision(\'reject\')"');
+  });
+
+  it('should show the Decision button as plain text, without a chevron', () => {
+    const html = readFileSync(REMEDIATION_TEMPLATE_PATH, 'utf8');
+    const decisionButton = html.split("i18n.t('decisionMenuBtn')")[1].split('(onClick)')[0];
+
+    expect(decisionButton).not.toContain('pi-chevron');
+  });
+
+  it('should open the two options from the Decision button and close after one is chosen', () => {
+    const approved = vi.fn();
+    const rejected = vi.fn();
+    component.simulateDecision.subscribe(approved);
+    component.simulateRejection.subscribe(rejected);
+
+    expect(component.isDecisionOpenSignal()).toBe(false);
+    component.openDecision();
+    expect(component.isDecisionOpenSignal()).toBe(true);
+
+    component.chooseDecision('approve');
+    expect(approved).toHaveBeenCalledTimes(1);
+    expect(rejected).not.toHaveBeenCalled();
+    expect(component.isDecisionOpenSignal()).toBe(false);
+
+    component.openDecision();
+    component.chooseDecision('reject');
+    expect(rejected).toHaveBeenCalledTimes(1);
+    expect(component.isDecisionOpenSignal()).toBe(false);
+  });
+
+  it('should close the options on Escape or on a press outside, but not on a press inside them', () => {
+    component.openDecision();
+    component.onDecisionPointerDown({ target: { closest: () => ({}) } } as unknown as Event);
+    expect(component.isDecisionOpenSignal()).toBe(true);
+
+    component.onDecisionPointerDown({ target: { closest: () => null } } as unknown as Event);
+    expect(component.isDecisionOpenSignal()).toBe(false);
+
+    component.openDecision();
+    component.closeDecision();
+    expect(component.isDecisionOpenSignal()).toBe(false);
+  });
+
+  it('should not keep the options open once a decision is in flight or the human check is pending', () => {
+    component.openDecision();
+    component.isSimulatingDecision = true;
+    expect(component.isDecisionOpenSignal()).toBe(false);
+
+    component.openDecision();
+    expect(component.isDecisionOpenSignal()).toBe(false);
+  });
+
+  it('should name the Decision button after what it offers, and say so in its tooltip', () => {
+    const expected: Record<Language, string> = {
+      [Language.PT_BR]: 'Aprovar ou rejeitar',
+      [Language.EN_US]: 'Approve or reject',
+      [Language.ES_ES]: 'Aprobar o rechazar'
+    };
+    for (const lang of [Language.PT_BR, Language.EN_US, Language.ES_ES]) {
+      i18n.setLang(lang);
+      expect(i18n.t('decisionMenuBtn')).toBe(expected[lang]);
+      expect(i18n.t('tooltipSimulateDecision')).toMatch(/rejei|reject|rechaz/i);
+    }
+  });
+
+  it('should label the decision options without naming the role', () => {
+    for (const lang of [Language.PT_BR, Language.EN_US, Language.ES_ES]) {
+      i18n.setLang(lang);
+      expect(i18n.t('simulateDecisionBtn')).not.toMatch(/Plantonista|On-Call|Guardia/);
+      expect(i18n.t('simulateRejectionBtn')).not.toMatch(/Plantonista|On-Call|Guardia/);
+    }
   });
 
   it('should disable the simulate decision button and show loading while a decision is in flight', () => {

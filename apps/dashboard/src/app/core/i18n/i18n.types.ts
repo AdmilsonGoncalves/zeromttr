@@ -126,7 +126,9 @@ export interface TranslationDictionary {
   resendDegradedTitle: string;
   resendDegradedBody: string;
   awaitingDecisionBadge: string;
+  decisionMenuBtn: string;
   simulateDecisionBtn: string;
+  simulateRejectionBtn: string;
   decisionPageTitle: string;
   decisionIncidentIdLabel: string;
   decisionRequestedActionLabel: string;
@@ -187,6 +189,7 @@ export interface TranslationDictionary {
   tooltipUserManual: string;
   tooltipViewPr: string;
   tooltipSimulateDecision: string;
+  tooltipSimulateBlockedDegraded: string;
 
   // === Toasts & Notifications ===
   toastLiveKeyRequiredSummary: string;
@@ -207,6 +210,8 @@ export interface TranslationDictionary {
   toastServiceRestoredDetail: string;
   toastDecisionApprovedSummary: string;
   toastDecisionApprovedDetail: string;
+  toastDecisionRejectedSummary: string;
+  toastDecisionRejectedDetail: string;
   toastHealthyTrafficStartedSummary: string;
   toastHealthyTrafficStartedDetail: string;
   toastHealthyTrafficStoppedSummary: string;

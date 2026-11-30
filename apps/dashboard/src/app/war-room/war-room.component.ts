@@ -358,4 +358,22 @@ export class WarRoomComponent implements OnInit, OnDestroy {
       life: 5000
     });
   }
+
+  /**
+   * Triggers a simulated rejection in demo mode; the target stays degraded until the service is restored.
+   */
+  async onSimulateRejection(): Promise<void> {
+    const result = await this.incidentService.simulateDecision(DecisionAction.REJECT);
+    if (!result.ok) {
+      this.notifyActionError(result);
+      return;
+    }
+
+    this.messageService.add({
+      severity: ToastSeverity.ERROR,
+      summary: this.i18n.t('toastDecisionRejectedSummary'),
+      detail: this.i18n.t('toastDecisionRejectedDetail'),
+      life: 5000
+    });
+  }
 }
