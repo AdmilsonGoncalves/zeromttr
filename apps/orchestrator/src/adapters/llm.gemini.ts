@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, type Schema } from '@google/genai';
 import { resolveFirstNonEmpty } from '@zeromttr/utils';
 import { CONTENT_TYPE } from '@zeromttr/utils/http';
 import { LLM_PROVIDER_DEFAULTS, LlmProvider } from '../domain/llm-provider.js';
@@ -8,6 +8,7 @@ import {
   DEFAULT_LLM_MAX_OUTPUT_TOKENS,
   DEFAULT_LLM_TEMPERATURE,
   LLM_SYSTEM_INSTRUCTION,
+  RCA_SYNTHESIS_JSON_SCHEMA,
   isUnconfiguredApiKey,
   parseAndValidateSynthesisJson,
   resolveFallbackModelName,
@@ -21,45 +22,30 @@ export const GEMINI_SYSTEM_INSTRUCTION = LLM_SYSTEM_INSTRUCTION;
 
 export type GeminiAdapterOptions = LlmCommonAdapterOptions;
 
-// Structured Gemini response schema enforcing deterministic RCA and patch JSON fields
-export const RCA_SYNTHESIS_SCHEMA = {
-  type: Type.OBJECT,
-  properties: {
-    summary: {
-      type: Type.STRING,
-      description: 'Executive summary of the incident in 1 paragraph'
-    },
-    rootCause: {
-      type: Type.STRING,
-      description: 'Detailed technical explanation of the root cause found in the code'
-    },
-    evidenceRefs: {
-      type: Type.ARRAY,
-      items: { type: Type.STRING },
-      description: 'List of evidence references'
-    },
-    suspectFilePath: {
-      type: Type.STRING,
-      description: 'Path of the remediated file'
-    },
-    patchedContent: {
-      type: Type.STRING,
-      description: 'Complete content of the fixed file ready to commit'
-    },
-    explanation: {
-      type: Type.STRING,
-      description: 'Explanation of the change made in the patch and how it resolves the incident'
-    }
-  },
-  required: [
-    'summary',
-    'rootCause',
-    'evidenceRefs',
-    'suspectFilePath',
-    'patchedContent',
-    'explanation'
-  ]
-};
+/**
+ * Converts the provider-neutral JSON Schema into Gemini's response schema: type names in upper case and no
+ * `additionalProperties`, which the Gemini schema dialect does not have.
+ */
+function toGeminiSchema(node: unknown): unknown {
+  if (Array.isArray(node)) {
+    return node.map(toGeminiSchema);
+  }
+  if (node !== null && typeof node === 'object') {
+    return Object.fromEntries(
+      Object.entries(node)
+        .filter(([key]) => key !== 'additionalProperties')
+        .map(([key, value]) => [
+          key,
+          key === 'type' && typeof value === 'string' ? value.toUpperCase() : toGeminiSchema(value)
+        ])
+    );
+  }
+  return node;
+}
+
+// Structured Gemini response schema enforcing deterministic RCA and patch JSON fields, derived from the same schema the
+// other providers receive
+export const RCA_SYNTHESIS_SCHEMA = toGeminiSchema(RCA_SYNTHESIS_JSON_SCHEMA) as Schema;
 
 /**
  * Gemini reasoning adapter synthesizing structured RCA reports and full-file patches with retry/fallback.
