@@ -3,9 +3,7 @@ import { isNonEmptyString } from '@zeromttr/utils';
 /**
  * Resolves the canonical repository HTTPS URL from `TARGET_REPO_URL` or `TARGET_GITHUB_REPO`.
  */
-export function resolveTargetRepoUrl(
-  env: Record<string, string | undefined> = process.env
-): string {
+export function resolveTargetRepoUrl(env: Record<string, string | undefined>): string {
   if (isNonEmptyString(env.TARGET_REPO_URL)) {
     return env.TARGET_REPO_URL.trim().replace(/\/+$/, '');
   }

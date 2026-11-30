@@ -48,14 +48,12 @@ export class OrchestratorWorkflow {
           investigation.targetStatus?.previousHealthyVersion !== OrchestratorDefault.UNKNOWN &&
           investigation.targetStatus?.previousHealthyVersion) ||
         dynamicRefs?.targetBaseRef ||
-        process.env.TARGET_BASE_REF ||
         OrchestratorDefault.DEFAULT_BASE_REF;
       const headRef =
         (investigation.targetStatus?.status !== TargetHealthStatus.UNREACHABLE &&
           investigation.targetStatus?.version !== OrchestratorDefault.UNKNOWN &&
           investigation.targetStatus?.version) ||
         dynamicRefs?.targetHeadRef ||
-        process.env.TARGET_HEAD_REF ||
         OrchestratorDefault.DEFAULT_HEAD_REF;
 
       // Step 2: Git Deploy Diff Enrichment

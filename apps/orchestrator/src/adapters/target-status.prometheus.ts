@@ -64,7 +64,7 @@ function resolveTargetMetadata(
       dynamicRefs?.targetBaseRef ||
       process.env.TARGET_PREVIOUS_VERSION ||
       OrchestratorDefault.UNKNOWN,
-    targetRepo: config.targetRepo || resolveTargetRepoUrl(),
+    targetRepo: config.targetRepo || resolveTargetRepoUrl(process.env),
     suspectFilePath: config.suspectFilePath ?? process.env.TARGET_SUSPECT_FILE_PATH ?? '',
     errorThreshold:
       config.getErrorRateThreshold?.() ??

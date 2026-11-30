@@ -75,7 +75,7 @@ export class HttpTargetStatusAdapter implements TargetStatusPort {
         service: payload.service,
         version: payload.version,
         previousHealthyVersion: payload.previousHealthyVersion,
-        targetRepo: payload.targetRepo ?? resolveTargetRepoUrl(),
+        targetRepo: payload.targetRepo ?? resolveTargetRepoUrl(process.env),
         suspectFilePath: payload.suspectFilePath ?? process.env.TARGET_SUSPECT_FILE_PATH ?? '',
         capabilities: payload.capabilities,
         rawEdgeLogPreCollector: payload.rawEdgeLogPreCollector ?? '',
@@ -112,7 +112,7 @@ export class HttpTargetStatusAdapter implements TargetStatusPort {
       service: process.env.TARGET_SERVICE_NAME || OrchestratorDefault.UNKNOWN_SERVICE,
       version: OrchestratorDefault.UNKNOWN,
       previousHealthyVersion: OrchestratorDefault.UNKNOWN,
-      targetRepo: resolveTargetRepoUrl(),
+      targetRepo: resolveTargetRepoUrl(process.env),
       suspectFilePath: process.env.TARGET_SUSPECT_FILE_PATH || '',
       capabilities: {
         chaosSimulation: false,
