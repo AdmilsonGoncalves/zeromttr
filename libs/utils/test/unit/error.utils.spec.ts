@@ -37,7 +37,9 @@ describe('error.utils', () => {
         'an email address',
         'Resend 422: to oncall.engineer@example.com invalid',
         'Resend 422: to [REDACTED_EMAIL] invalid'
-      ]
+      ],
+      ['an unquoted number after a quoted key', '{"password":123456}', '{"password":[REDACTED]}'],
+      ['an unquoted value after a single-quoted key', "{'token': abc123}", "{'token': [REDACTED]}"]
     ])('should redact %s', (_label, input, expected) => {
       expect(redactSecrets(input)).toBe(expected);
     });

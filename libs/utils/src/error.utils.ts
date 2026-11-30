@@ -31,7 +31,7 @@ export function redactSecrets(rawMessage: string): string {
       '$1"[REDACTED]"'
     )
     .replace(
-      new RegExp(`(\\b(?:${SECRET_KEY_NAMES})\\s*[=:]\\s*)[^&\\s,;"'}]+`, 'gi'),
+      new RegExp(`(\\b(?:${SECRET_KEY_NAMES})["']?\\s*[=:]\\s*)[^&\\s,;"'}]+`, 'gi'),
       '$1[REDACTED]'
     )
     .replace(/\bBearer\s+\S+/gi, 'Bearer [REDACTED]')

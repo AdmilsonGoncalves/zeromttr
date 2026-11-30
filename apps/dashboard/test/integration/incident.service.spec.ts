@@ -153,6 +153,7 @@ describe('IncidentService', () => {
     expect(simulateCalls).toHaveLength(1);
     expect(firstResult.ok).toBe(true);
     expect(secondResult).toBe(firstResult);
+    expect(simulateCalls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
     expect(service.isSimulatingDecision()).toBe(false);
     fetchSpy.mockRestore();
   });
@@ -1399,6 +1400,62 @@ describe('IncidentService', () => {
       }
     }
   );
+
+  it('should hydrate again when an incident still being hydrated reaches a terminal state', () => {
+    const listeners = new Map<string, Array<(evt: MessageEvent) => void>>();
+    const originalEventSource = globalThis.EventSource;
+    class FakeEventSource {
+      static readonly CLOSED = 2;
+      readyState = 1;
+      onopen: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      addEventListener(type: string, cb: (evt: MessageEvent) => void): void {
+        const current = listeners.get(type) ?? [];
+        current.push(cb);
+        listeners.set(type, current);
+      }
+      close(): void {
+        this.readyState = 2;
+      }
+    }
+    globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(() => new Promise<Response>(() => undefined));
+    const dispatchTransition = (from: IncidentState, to: IncidentState) => {
+      for (const handler of listeners.get(IncidentEventType.TRANSITION) ?? []) {
+        handler({
+          data: JSON.stringify({
+            incidentId: 'inc-missed-new',
+            from,
+            to,
+            at: '2026-11-29T21:00:00.000Z'
+          })
+        } as MessageEvent);
+      }
+    };
+
+    const service = new IncidentService();
+    try {
+      service.connectSse('http://localhost:8080');
+      service.currentIncident.set({
+        ...JSON.parse(JSON.stringify(MOCK_INCIDENT)),
+        id: 'inc-current-viewed'
+      });
+
+      dispatchTransition(IncidentState.RECEIVED, IncidentState.INVESTIGATING);
+      dispatchTransition(IncidentState.INVESTIGATING, IncidentState.FAILED);
+
+      const missedFetches = fetchSpy.mock.calls.filter(([url]) =>
+        String(url).endsWith('/api/incidents/inc-missed-new')
+      );
+      expect(missedFetches).toHaveLength(2);
+    } finally {
+      service.disconnectSse();
+      fetchSpy.mockRestore();
+      globalThis.EventSource = originalEventSource;
+    }
+  });
 
   it('should keep the staged FSM animation of the viewed incident when another incident fails', () => {
     vi.useFakeTimers();

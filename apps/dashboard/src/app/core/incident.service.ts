@@ -110,6 +110,7 @@ const TERMINAL_INCIDENT_STATES: ReadonlySet<string> = new Set([
   IncidentState.REJECTED,
   IncidentState.FAILED
 ]);
+const SIMULATE_DECISION_TIMEOUT_MS = 30_000;
 // A hung status request must not freeze polling, which skips ticks while a poll is pending. Longer than the backend's
 // own target probe (up to ~20 s with the fallback) so an UNREACHABLE answer still arrives.
 const TARGET_STATUS_TIMEOUT_MS = 25_000;
@@ -189,6 +190,7 @@ export class IncidentService {
   readonly isResetting = signal<boolean>(false);
   readonly isSimulatingDecision = signal<boolean>(false);
   private targetStatusRequestSeq = 0;
+  private readonly hydratingIncidentIds = new Set<string>();
   private targetStatusPollPending = false;
   private simulateDecisionInFlight: Promise<DemoActionResult> | null = null;
   readonly isTogglingTraffic = signal<boolean>(false);
@@ -618,7 +620,10 @@ export class IncidentService {
     this.stopLiveWaitTimer();
     const curr = this.currentIncident();
     if (!curr || curr.id !== incidentId) {
-      void this.fetchIncident(incidentId, baseUrl);
+      this.hydratingIncidentIds.add(incidentId);
+      void this.fetchIncident(incidentId, baseUrl).finally(() => {
+        this.hydratingIncidentIds.delete(incidentId);
+      });
     }
   }
 
@@ -811,7 +816,10 @@ export class IncidentService {
 
   private handleTransitionEvent(payload: IncidentTransitionEvent, baseUrl: string): void {
     // A terminal transition of another incident (e.g. a demo reset closing stale ones) must not pull the view away
-    const hydrateIfMissing = !TERMINAL_INCIDENT_STATES.has(payload.to);
+    // ...unless that incident is still being hydrated: the pending fetch would be discarded and the view left stale
+    const hydrateIfMissing =
+      !TERMINAL_INCIDENT_STATES.has(payload.to) ||
+      this.hydratingIncidentIds.has(payload.incidentId);
     const applied = this.patchCurrentIncident(
       payload.incidentId,
       baseUrl,
@@ -1661,7 +1669,9 @@ export class IncidentService {
     };
 
     try {
+      // Bounded so a silent server cannot leave the approve button disabled; the decision may still have applied
       const res = await this.demoFetch(`${baseUrl}/api/demo/simulate-decision`, {
+        signal: AbortSignal.timeout(SIMULATE_DECISION_TIMEOUT_MS),
         method: 'POST',
         headers: this.buildDemoHeaders(true, reservedToken),
         body: JSON.stringify(payload)

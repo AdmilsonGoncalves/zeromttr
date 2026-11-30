@@ -55,7 +55,7 @@ The current release is designed as a lean, single-node, self-hosted platform:
 - **No multi-node high availability:** the orchestrator, MCP server, and LGTM stack run as single containers via Docker Compose.
 - **Lightweight persistence:**
   - **Runtime settings and audit trail:** stored in a **local SQLite database** inside the orchestrator volume;
-  - **Incident history:** persisted to a JSON file on the orchestrator volume (`INCIDENT_STORE_PATH`), keeping the 200 most recent; incidents interrupted mid-pipeline by a restart are marked `FAILED` on boot (no dedicated long-term relational store for incidents);
+  - **Incident history:** persisted to a JSON file on the orchestrator volume (`INCIDENT_STORE_PATH`), keeping every open incident and evicting the oldest finished ones first once the total exceeds 200; incidents interrupted mid-pipeline by a restart are marked `FAILED` on boot (no dedicated long-term relational store for incidents);
   - **Metrics, logs, and traces (LGTM stack):** short-term retention tuned for active incident investigation (24-hour default in Prometheus).
 
 ## 5. Demo vs. Production separation

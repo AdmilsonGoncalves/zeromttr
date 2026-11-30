@@ -1,6 +1,7 @@
 /**
- * Default ceiling for outbound HTTP calls, so a slow upstream cannot hang an MCP tool call indefinitely. Kept below
- * the orchestrator's 30 s MCP call timeout (`MCP_TIMEOUT_MS`) so the tool fails first with a clear error.
+ * Default ceiling for each outbound HTTP request, so a slow upstream cannot hang an MCP tool call indefinitely. It is
+ * a per-request bound below the orchestrator's 30 s `MCP_TIMEOUT_MS`; tools that chain several requests (e.g. the
+ * deploy-diff inspection) can still exceed that deadline, in which case the orchestrator reports a generic timeout.
  */
 export const DEFAULT_OUTBOUND_TIMEOUT_MS = 20_000;
 

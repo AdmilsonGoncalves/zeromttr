@@ -160,7 +160,7 @@ services:
       - GRAFANA_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-change-me-strong-password}
       - GRAFANA_SA_TOKEN=${GRAFANA_SA_TOKEN:-}
       - GITHUB_TOKEN=${GITHUB_TOKEN:-}
-      - TARGET_GITHUB_REPO=${TARGET_GITHUB_REPO:-AdmilsonGoncalves/zeromttr}
+      - TARGET_GITHUB_REPO=${TARGET_GITHUB_REPO:-AdmilsonGoncalves/zeromttr-demo-target}
       - TARGET_BASE_BRANCH=${TARGET_BASE_BRANCH:-release/target-v2.14.8}
       - RESEND_API_KEY=${RESEND_API_KEY:-}
       - RESEND_FROM=${RESEND_FROM:-ZeroMTTR - AGJ Works <sre@zeromttr.agjworks.com>}
@@ -218,7 +218,7 @@ services:
       - TURNSTILE_SESSION_SECONDS=${TURNSTILE_SESSION_SECONDS:-1800}
       - DEMO_COOLDOWN_MS=${DEMO_COOLDOWN_MS:-${SIMULATION_COOLDOWN_MS:-120000}}
       - GITHUB_TOKEN=${GITHUB_TOKEN:-}
-      - TARGET_GITHUB_REPO=${TARGET_GITHUB_REPO:-https://github.com/AdmilsonGoncalves/zeromttr}
+      - TARGET_GITHUB_REPO=${TARGET_GITHUB_REPO:-https://github.com/AdmilsonGoncalves/zeromttr-demo-target}
       - TARGET_REPO_URL=${TARGET_REPO_URL:-}
       - TARGET_BASE_REF=${TARGET_BASE_REF:-v2.14.7}
       - TARGET_HEAD_REF=${TARGET_HEAD_REF:-v2.14.8}

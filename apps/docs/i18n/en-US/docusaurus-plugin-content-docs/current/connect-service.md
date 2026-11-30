@@ -25,7 +25,7 @@ TARGET_BASE_BRANCH=main
 TARGET_SERVICE_PATH=apps/my-orders-api
 ```
 
-> The `mcp-server` reads `TARGET_GITHUB_REPO` and `TARGET_BASE_BRANCH` to inspect diffs and open PRs; the orchestrator sends `TARGET_SERVICE_PATH` with every inspection to limit the diff to the service folder and also supports `TARGET_REPO_URL` for the full repository link shown in the War Room.
+> The `mcp-server` reads `TARGET_GITHUB_REPO` and `TARGET_BASE_BRANCH` to inspect diffs and open PRs; the orchestrator sends `TARGET_SERVICE_PATH` with every inspection to prioritize the service folder's files in the diff and also supports `TARGET_REPO_URL` for the full repository link shown in the War Room.
 
 ## Choosing a Target Status Mode
 
@@ -90,7 +90,7 @@ Example JSON payload for `GET /ops/status`:
 }
 ```
 
-Fields such as `version`, `previousHealthyVersion`, `suspectFilePath`, and `metrics` enrich the War Room and guide the orchestrator's investigation, while `TARGET_GITHUB_REPO` and `TARGET_BASE_BRANCH` determine where the MCP server opens Pull Requests and `TARGET_SERVICE_PATH` scopes the service folder analyzed in the diff.
+Fields such as `version`, `previousHealthyVersion`, `suspectFilePath`, and `metrics` enrich the War Room and guide the orchestrator's investigation, while `TARGET_GITHUB_REPO` and `TARGET_BASE_BRANCH` determine where the MCP server opens Pull Requests and `TARGET_SERVICE_PATH` names the service folder prioritized in the diff.
 
 :::tip Turning off demo mode in production
 Set `ENABLE_DEMO_MODE=false` for real deployments. This hides the **Demo** drawer in the War Room and disables simulation routes on the server while keeping **Settings** and the entire remediation pipeline active.
