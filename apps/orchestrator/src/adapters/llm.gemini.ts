@@ -2,21 +2,15 @@ import { GoogleGenAI, Type } from '@google/genai';
 import { resolveFirstNonEmpty } from '@zeromttr/utils';
 import { CONTENT_TYPE } from '@zeromttr/utils/http';
 import { LLM_PROVIDER_DEFAULTS, LlmProvider } from '../domain/llm-provider.js';
-import type {
-  ReasoningPort,
-  CollectedEvidence,
-  RcaAndPatchSynthesis
-} from '../ports/reasoning.port.js';
+import type { RcaAndPatchSynthesis } from '../ports/reasoning.port.js';
+import { BaseReasoningAdapter } from './llm.base.js';
 import {
   DEFAULT_LLM_MAX_OUTPUT_TOKENS,
   DEFAULT_LLM_TEMPERATURE,
   LLM_SYSTEM_INSTRUCTION,
-  buildAuditedSynthesisPrompt,
-  executeWithRetryAndFallback,
   isUnconfiguredApiKey,
   parseAndValidateSynthesisJson,
   resolveFallbackModelName,
-  resolveLlmTimeoutMs,
   type LlmCommonAdapterOptions
 } from './llm.prompt.js';
 
@@ -70,38 +64,42 @@ export const RCA_SYNTHESIS_SCHEMA = {
 /**
  * Gemini reasoning adapter synthesizing structured RCA reports and full-file patches with retry/fallback.
  */
-export class GeminiReasoningAdapter implements ReasoningPort {
+export class GeminiReasoningAdapter extends BaseReasoningAdapter {
   private readonly client: GoogleGenAI;
-  private readonly apiKey: string;
-  private readonly modelName: string;
-  private readonly fallbackModelName: string;
-  private readonly systemInstruction: string;
-  private readonly maxRetries: number;
-  private readonly retryDelayMs: number;
-  private readonly timeoutMs?: number;
-  private readonly getModels?: () => { modelName: string; fallbackModelName: string };
 
   public constructor(apiKey?: string, modelName?: string, options: GeminiAdapterOptions = {}) {
     const defaults = LLM_PROVIDER_DEFAULTS[LlmProvider.GEMINI];
-    this.apiKey =
+    const resolvedApiKey =
       apiKey !== undefined
         ? apiKey.trim()
         : resolveFirstNonEmpty(process.env.LLM_API_KEY, process.env.GEMINI_API_KEY);
-    this.client = new GoogleGenAI({ apiKey: this.apiKey || 'placeholder-for-instantiation' });
-    this.modelName = resolveFirstNonEmpty(modelName, process.env.LLM_MODEL, defaults.primaryModel);
-    this.fallbackModelName = resolveFallbackModelName(
-      options.fallbackModelName,
-      process.env.LLM_FALLBACK_MODEL,
-      defaults.fallbackModel
+    super(
+      {
+        apiKey: resolvedApiKey,
+        modelName: resolveFirstNonEmpty(modelName, process.env.LLM_MODEL, defaults.primaryModel),
+        fallbackModelName: resolveFallbackModelName(
+          options.fallbackModelName,
+          process.env.LLM_FALLBACK_MODEL,
+          defaults.fallbackModel
+        )
+      },
+      options
     );
-    this.systemInstruction = options.systemInstruction ?? LLM_SYSTEM_INSTRUCTION;
-    this.maxRetries = options.maxRetries ?? 1;
-    this.retryDelayMs = options.retryDelayMs ?? 1_000;
-    this.timeoutMs = options.timeoutMs;
-    this.getModels = options.getModels;
+    this.client = new GoogleGenAI({ apiKey: this.apiKey || 'placeholder-for-instantiation' });
   }
 
-  private async invokeModelWithTimeout(
+  protected get failureMessage(): string {
+    return 'Gemini synthesis failed';
+  }
+
+  protected prepare(): void {
+    if (isUnconfiguredApiKey(this.apiKey)) {
+      throw new Error('Gemini API key is not configured');
+    }
+  }
+
+  protected async invokeModel(
+    _context: void,
     model: string,
     prompt: string,
     timeoutMs: number
@@ -136,29 +134,5 @@ export class GeminiReasoningAdapter implements ReasoningPort {
     }
 
     return parseAndValidateSynthesisJson(response?.text, 'Gemini');
-  }
-
-  /**
-   * Calls Gemini with structured output schema and retry/fallback model handling to synthesize RCA and a patch.
-   */
-  public async synthesizeRcaAndPatch(evidence: CollectedEvidence): Promise<RcaAndPatchSynthesis> {
-    if (isUnconfiguredApiKey(this.apiKey)) {
-      throw new Error('Gemini API key is not configured');
-    }
-
-    const prompt = buildAuditedSynthesisPrompt(evidence);
-    const timeoutMs = resolveLlmTimeoutMs(this.timeoutMs);
-    const dynamicModels = this.getModels?.();
-    const primaryModel = dynamicModels?.modelName || this.modelName;
-    const fallbackModel = dynamicModels?.fallbackModelName || this.fallbackModelName;
-
-    return executeWithRetryAndFallback({
-      primaryModel,
-      fallbackModel,
-      maxRetries: this.maxRetries,
-      retryDelayMs: this.retryDelayMs,
-      invoke: (model) => this.invokeModelWithTimeout(model, prompt, timeoutMs),
-      fallbackErrorMessage: 'Gemini synthesis failed'
-    });
   }
 }

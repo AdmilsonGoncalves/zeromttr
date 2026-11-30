@@ -1,23 +1,16 @@
 import { isObject, resolveFirstNonEmpty } from '@zeromttr/utils';
 import { sanitizeHeaderValue } from '@zeromttr/utils/http';
 import { LLM_PROVIDER_DEFAULTS, LlmProvider } from '../domain/llm-provider.js';
-import type {
-  CollectedEvidence,
-  RcaAndPatchSynthesis,
-  ReasoningPort
-} from '../ports/reasoning.port.js';
+import type { RcaAndPatchSynthesis } from '../ports/reasoning.port.js';
+import { BaseReasoningAdapter } from './llm.base.js';
 import { postJsonWithTimeout, resolveProviderEndpoint } from './llm.http.js';
 import {
   DEFAULT_LLM_MAX_OUTPUT_TOKENS,
   DEFAULT_LLM_TEMPERATURE,
-  LLM_SYSTEM_INSTRUCTION,
   RCA_SYNTHESIS_JSON_SCHEMA,
-  buildAuditedSynthesisPrompt,
-  executeWithRetryAndFallback,
   isUnconfiguredApiKey,
   parseAndValidateSynthesisJson,
   resolveFallbackModelName,
-  resolveLlmTimeoutMs,
   validateSynthesisObject,
   type LlmCommonAdapterOptions
 } from './llm.prompt.js';
@@ -59,29 +52,26 @@ function parseAnthropicResponse(payload: unknown): RcaAndPatchSynthesis {
  * Dedicated Anthropic Claude reasoning adapter calling the Messages API (`POST /v1/messages`)
  * with forced JSON-schema tool output, fail-closed PII guard, retry, and fallback model support.
  */
-export class AnthropicReasoningAdapter implements ReasoningPort {
-  private readonly apiKey: string;
-  private readonly modelName: string;
-  private readonly fallbackModelName: string;
+export class AnthropicReasoningAdapter extends BaseReasoningAdapter<string> {
   private readonly baseUrl: string;
   private readonly anthropicVersion: string;
-  private readonly systemInstruction: string;
-  private readonly maxRetries: number;
-  private readonly retryDelayMs: number;
-  private readonly timeoutMs?: number;
-  private readonly getModels?: () => { modelName: string; fallbackModelName: string };
 
   public constructor(apiKey?: string, modelName?: string, options: AnthropicAdapterOptions = {}) {
     const defaults = LLM_PROVIDER_DEFAULTS[LlmProvider.ANTHROPIC];
-    this.apiKey =
-      apiKey !== undefined
-        ? apiKey.trim()
-        : resolveFirstNonEmpty(process.env.LLM_API_KEY, process.env.ANTHROPIC_API_KEY);
-    this.modelName = resolveFirstNonEmpty(modelName, process.env.LLM_MODEL, defaults.primaryModel);
-    this.fallbackModelName = resolveFallbackModelName(
-      options.fallbackModelName,
-      process.env.LLM_FALLBACK_MODEL,
-      defaults.fallbackModel
+    super(
+      {
+        apiKey:
+          apiKey !== undefined
+            ? apiKey.trim()
+            : resolveFirstNonEmpty(process.env.LLM_API_KEY, process.env.ANTHROPIC_API_KEY),
+        modelName: resolveFirstNonEmpty(modelName, process.env.LLM_MODEL, defaults.primaryModel),
+        fallbackModelName: resolveFallbackModelName(
+          options.fallbackModelName,
+          process.env.LLM_FALLBACK_MODEL,
+          defaults.fallbackModel
+        )
+      },
+      options
     );
     this.baseUrl = resolveFirstNonEmpty(
       options.baseUrl,
@@ -90,14 +80,20 @@ export class AnthropicReasoningAdapter implements ReasoningPort {
       'https://api.anthropic.com/v1'
     );
     this.anthropicVersion = options.anthropicVersion || ANTHROPIC_API_VERSION;
-    this.systemInstruction = options.systemInstruction ?? LLM_SYSTEM_INSTRUCTION;
-    this.maxRetries = options.maxRetries ?? 1;
-    this.retryDelayMs = options.retryDelayMs ?? 1_000;
-    this.timeoutMs = options.timeoutMs;
-    this.getModels = options.getModels;
   }
 
-  private async invokeModelWithTimeout(
+  protected get failureMessage(): string {
+    return 'Anthropic synthesis failed';
+  }
+
+  protected prepare(): string {
+    if (isUnconfiguredApiKey(this.apiKey)) {
+      throw new Error('Anthropic API key is not configured');
+    }
+    return resolveProviderEndpoint(this.baseUrl, '/messages');
+  }
+
+  protected async invokeModel(
     endpoint: string,
     model: string,
     prompt: string,
@@ -133,31 +129,5 @@ export class AnthropicReasoningAdapter implements ReasoningPort {
     });
 
     return parseAnthropicResponse(parsedBody);
-  }
-
-  /**
-   * Calls Anthropic Messages API with strict schema enforcement, fail-closed PII guard,
-   * timeout handling, retries, and fallback model execution.
-   */
-  public async synthesizeRcaAndPatch(evidence: CollectedEvidence): Promise<RcaAndPatchSynthesis> {
-    if (isUnconfiguredApiKey(this.apiKey)) {
-      throw new Error('Anthropic API key is not configured');
-    }
-
-    const endpoint = resolveProviderEndpoint(this.baseUrl, '/messages');
-    const prompt = buildAuditedSynthesisPrompt(evidence);
-    const timeoutMs = resolveLlmTimeoutMs(this.timeoutMs);
-    const dynamicModels = this.getModels?.();
-    const primaryModel = dynamicModels?.modelName || this.modelName;
-    const fallbackModel = dynamicModels?.fallbackModelName || this.fallbackModelName;
-
-    return executeWithRetryAndFallback({
-      primaryModel,
-      fallbackModel,
-      maxRetries: this.maxRetries,
-      retryDelayMs: this.retryDelayMs,
-      invoke: (model) => this.invokeModelWithTimeout(endpoint, model, prompt, timeoutMs),
-      fallbackErrorMessage: 'Anthropic synthesis failed'
-    });
   }
 }
