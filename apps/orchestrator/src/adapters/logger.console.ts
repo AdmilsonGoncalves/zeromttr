@@ -1,4 +1,11 @@
-import { isArray, isObject, isString, nowIso } from '@zeromttr/utils';
+import {
+  isArray,
+  isObject,
+  isSensitiveFieldName,
+  isString,
+  nowIso,
+  redactSecrets
+} from '@zeromttr/utils';
 import { LogLevel } from '../domain/log-enums.js';
 import type { LogContext, LoggerPort } from '../ports/logger.port.js';
 
@@ -9,23 +16,10 @@ const LOG_LEVEL_WEIGHT: Record<LogLevel, number> = {
   [LogLevel.ERROR]: 40
 };
 
-const SENSITIVE_KEYS = new Set([
-  'sig',
-  'approvesig',
-  'rejectsig',
-  'token',
-  'secret',
-  'apikey',
-  'authorization',
-  'password'
-]);
-
 const REDACTED_VALUE = '[REDACTED]';
 
 function sanitizeLogString(value: string): string {
-  return value
-    .replace(/\bBearer\s+\S+/gi, 'Bearer [REDACTED]')
-    .replace(/([#&?](?:sig|approveSig|rejectSig|token|apiKey|secret)=)[^&\s]+/gi, '$1[REDACTED]');
+  return redactSecrets(value, { collapseWhitespace: false });
 }
 
 function resolveMinLevel(rawLevel?: string): LogLevel {
@@ -54,7 +48,7 @@ function redactValue(value: unknown, seen = new WeakSet<object>()): unknown {
     seen.add(value);
     const sanitized: Record<string, unknown> = {};
     for (const [key, entryValue] of Object.entries(value)) {
-      if (SENSITIVE_KEYS.has(key.toLowerCase())) {
+      if (isSensitiveFieldName(key)) {
         sanitized[key] = REDACTED_VALUE;
       } else {
         sanitized[key] = redactValue(entryValue, seen);
