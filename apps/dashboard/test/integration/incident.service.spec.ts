@@ -1817,6 +1817,45 @@ describe('IncidentService', () => {
     }
   });
 
+  it('should apply a simulated decision only to the incident that was sent', async () => {
+    const service = new IncidentService();
+    let resolveDecision: (res: Response) => void = () => undefined;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      if (String(input).endsWith('/api/demo/simulate-decision')) {
+        return new Promise<Response>((resolve) => {
+          resolveDecision = resolve;
+        });
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ status: TargetHealthStatus.HEALTHY }), { status: 200 })
+      );
+    });
+    try {
+      service.currentIncident.set({
+        ...JSON.parse(JSON.stringify(MOCK_INCIDENT)),
+        id: 'inc-sent',
+        state: IncidentState.NOTIFIED
+      });
+      const pending = service.simulateDecision(DecisionAction.APPROVE, baseUrl);
+
+      // Another incident takes the view before the POST completes
+      service.currentIncident.set({
+        ...JSON.parse(JSON.stringify(MOCK_INCIDENT)),
+        id: 'inc-selected-meanwhile',
+        state: IncidentState.INVESTIGATING
+      });
+      resolveDecision(new Response('{}', { status: 200 }));
+      const result = await pending;
+
+      expect(result.ok).toBe(true);
+      expect(service.currentIncident()?.id).toBe('inc-selected-meanwhile');
+      expect(service.currentIncident()?.state).toBe(IncidentState.INVESTIGATING);
+      expect(service.currentIncident()?.decision).toBeUndefined();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it('should not answer a different pending decision with the result of the first one', async () => {
     const service = new IncidentService();
     await service.fetchIncidents(baseUrl);

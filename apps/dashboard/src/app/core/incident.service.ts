@@ -1147,19 +1147,22 @@ export class IncidentService {
       signal: AbortSignal.timeout(SIMULATE_DECISION_TIMEOUT_MS),
       onAccepted: async () => {
         this.bumpIncidentGeneration(payload.incidentId);
-        this.clearVisualStateQueue();
-        this.currentIncident.update((curr) => {
-          if (!curr) {
-            return null;
-          }
-          return {
-            ...curr,
-            decision: action,
-            decisionSource: DecisionSource.DEMO_SIMULATION,
-            state:
-              action === DecisionAction.APPROVE ? IncidentState.RESOLVED : IncidentState.REJECTED
-          };
-        });
+        // The decision applied to the incident that was sent: if another one was selected meanwhile, leave it alone
+        if (this.currentIncident()?.id === payload.incidentId) {
+          this.clearVisualStateQueue();
+          this.currentIncident.update((curr) => {
+            if (!curr || curr.id !== payload.incidentId) {
+              return curr;
+            }
+            return {
+              ...curr,
+              decision: action,
+              decisionSource: DecisionSource.DEMO_SIMULATION,
+              state:
+                action === DecisionAction.APPROVE ? IncidentState.RESOLVED : IncidentState.REJECTED
+            };
+          });
+        }
         await this.fetchTargetStatus(baseUrl);
       }
     });
