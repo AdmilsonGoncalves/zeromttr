@@ -5,6 +5,7 @@ import path from 'node:path';
 import nock from 'nock';
 import { McpClientAdapter } from '../../../src/adapters/mcp.client.js';
 import { FileIncidentRepository, MAX_RETAINED_INCIDENTS } from '../../../src/adapters/repo.file.js';
+import { resolveMcpTimeoutMs } from '../../../src/adapters/mcp.client.js';
 import { HttpTargetStatusAdapter } from '../../../src/adapters/target-status.http.js';
 import { DeterministicFallbackReasoningAdapter } from '../../../src/adapters/llm.fallback.js';
 import { TypeScriptPatchSyntaxValidator } from '../../../src/adapters/patch-syntax-validator.js';
@@ -694,5 +695,18 @@ describe('Adapters Unit Tests', () => {
         'Target app chaos reset failed with status 500'
       );
     });
+  });
+});
+
+describe('resolveMcpTimeoutMs', () => {
+  it.each([
+    ['unset', undefined, 30_000],
+    ['blank', '', 30_000],
+    ['a positive value', '45000', 45_000],
+    ['zero', '0', 30_000],
+    ['a negative value', '-5', 30_000],
+    ['a non-numeric value', 'soon', 30_000]
+  ])('should resolve %s to a usable MCP deadline', (_label, raw, expected) => {
+    expect(resolveMcpTimeoutMs(raw)).toBe(expected);
   });
 });

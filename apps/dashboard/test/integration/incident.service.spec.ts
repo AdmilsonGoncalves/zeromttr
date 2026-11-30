@@ -209,7 +209,7 @@ describe('IncidentService', () => {
     failStale(new Error('The operation was aborted due to timeout'));
     await stale;
 
-    expect(service.loadError()).toBeNull();
+    expect(service.targetStatus()?.status).toBe('HEALTHY');
     fetchSpy.mockRestore();
   });
 
@@ -240,7 +240,7 @@ describe('IncidentService', () => {
     }
   });
 
-  it('should submit HMAC decision and update decisionStatus', async () => {
+  it('should submit HMAC decision and record the response status', async () => {
     const service = new IncidentService();
     const validExp = Math.floor(Date.now() / 1000) + 3600;
 
@@ -255,7 +255,8 @@ describe('IncidentService', () => {
     );
 
     expect(ok).toBe(true);
-    expect(service.decisionStatus()).toBe('success');
+    expect(service.decisionStatusCode()).toBe(200);
+    expect(service.decisionError()).toBeNull();
   });
 
   it('should return structured error details when triggerChaos receives 403 Forbidden', async () => {
@@ -1013,7 +1014,7 @@ describe('IncidentService', () => {
     fetchSpy.mockRestore();
   });
 
-  it('should expose targetServiceName targetCapabilities and targetSaturation signals', async () => {
+  it('should expose the target service name and record saturation in the telemetry history', async () => {
     const service = new IncidentService();
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
@@ -1046,16 +1047,6 @@ describe('IncidentService', () => {
     await service.fetchTargetStatus('http://localhost:8080');
 
     expect(service.targetServiceName()).toBe('billing-worker');
-    expect(service.targetCapabilities()).toEqual({
-      chaosSimulation: false,
-      healthyTrafficToggle: true
-    });
-    expect(service.targetSaturation()).toEqual({
-      resourceLabel: 'Worker Queue',
-      active: 5,
-      waiting: 1,
-      max: 16
-    });
     expect(service.telemetryHistory()[0]?.saturationResourceLabel).toBe('Worker Queue');
 
     fetchSpy.mockResolvedValueOnce(
@@ -1081,7 +1072,6 @@ describe('IncidentService', () => {
     );
 
     await service.fetchTargetStatus('http://localhost:8080');
-    expect(service.targetSaturation()).toBeNull();
     expect(service.telemetryHistory()[1]?.saturationResourceLabel).toBeUndefined();
 
     fetchSpy.mockRestore();
@@ -1310,7 +1300,6 @@ describe('IncidentService', () => {
 
       expect(service.awaitingIncidentStart()).toBe(false);
       expect(service.liveWaitSeconds()).toBe(0);
-      expect(service.lastSuppressedAlert()).toEqual(suppressedPayload);
       expect(suppressedSpy).toHaveBeenCalledWith(suppressedPayload);
 
       // LLM connection failure SSE event notifies registered listeners and updates signal
@@ -1328,7 +1317,6 @@ describe('IncidentService', () => {
       for (const handler of llmHandlers) {
         handler({ data: JSON.stringify(llmFailedPayload) } as MessageEvent);
       }
-      expect(service.lastLlmFailure()).toEqual(llmFailedPayload);
       expect(llmFailedSpy).toHaveBeenCalledWith(llmFailedPayload);
 
       unsubLlm();
@@ -1631,6 +1619,70 @@ describe('IncidentService', () => {
     }
   });
 
+  it('should retry the hydration on a terminal transition after the previous detail fetch failed', async () => {
+    const sse = installFakeEventSource();
+    const detailResolvers: Array<(res: Response) => void> = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          detailResolvers.push(resolve);
+        })
+    );
+    const fetchesOf = (id: string) =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).endsWith(`/api/incidents/${id}`)).length;
+    const at = '2026-11-29T21:00:00.000Z';
+
+    const service = new IncidentService();
+    try {
+      service.connectSse('http://localhost:8080');
+      sse.emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-missed',
+        from: IncidentState.RECEIVED,
+        to: IncidentState.INVESTIGATING,
+        at
+      });
+      expect(fetchesOf('inc-missed')).toBe(1);
+
+      detailResolvers[0]?.(new Response('{}', { status: 503 }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      sse.emit(IncidentEventType.TRANSITION, {
+        incidentId: 'inc-missed',
+        from: IncidentState.INVESTIGATING,
+        to: IncidentState.FAILED,
+        at
+      });
+
+      expect(fetchesOf('inc-missed')).toBe(2);
+    } finally {
+      service.disconnectSse();
+      fetchSpy.mockRestore();
+      sse.restore();
+    }
+  });
+
+  it('should apply an SSE event once after reconnecting', () => {
+    const sse = installFakeEventSource();
+    const service = new IncidentService();
+    try {
+      service.connectSse('http://localhost:8080');
+      service.connectSse('http://localhost:8080');
+      service.currentIncident.set(JSON.parse(JSON.stringify(MOCK_INCIDENT)));
+      const before = service.currentIncident()?.transitions.length ?? 0;
+
+      sse.emit(IncidentEventType.TRANSITION, {
+        incidentId: MOCK_INCIDENT.id,
+        from: IncidentState.NOTIFIED,
+        to: IncidentState.RESOLVED,
+        at: '2026-11-29T21:00:00.000Z'
+      });
+
+      expect(service.currentIncident()?.transitions.length).toBe(before + 1);
+    } finally {
+      service.disconnectSse();
+      sse.restore();
+    }
+  });
+
   it('should keep a newer hydration pending when a fetch from before an incident takeover settles', async () => {
     const sse = installFakeEventSource();
     const detailResolvers: Array<(res: Response) => void> = [];
@@ -1838,13 +1890,10 @@ describe('IncidentService', () => {
       emit(IncidentEventType.ALERT_SUPPRESSED, { ...validPayload, service: 'other-service' });
       expect(suppressedSpy).not.toHaveBeenCalled();
       expect(llmFailedSpy).not.toHaveBeenCalled();
-      expect(service.lastSuppressedAlert()).toBeNull();
-      expect(service.lastLlmFailure()).toBeNull();
 
       emit(IncidentEventType.ALERT_SUPPRESSED, validPayload);
       emit(IncidentEventType.ALERT_SUPPRESSED, { ...validPayload, remainingSeconds: 360 });
       expect(suppressedSpy).toHaveBeenCalledTimes(1);
-      expect(service.lastSuppressedAlert()?.remainingSeconds).toBe(360);
 
       const validLlmPayload = {
         incidentId: 'inc-llm',
@@ -1855,7 +1904,6 @@ describe('IncidentService', () => {
       };
       emit(IncidentEventType.LLM_FAILED, { ...validLlmPayload, service: 'other-service' });
       expect(llmFailedSpy).not.toHaveBeenCalled();
-      expect(service.lastLlmFailure()).toBeNull();
       emit(IncidentEventType.LLM_FAILED, validLlmPayload);
       expect(llmFailedSpy).toHaveBeenCalledTimes(1);
 

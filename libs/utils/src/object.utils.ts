@@ -81,23 +81,6 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 }
 
 /**
- * Creates a shallow copy of an object picking only specified keys.
- * Copies only own properties and skips __proto__ to guard against prototype pollution.
- */
-export function pick<T extends Record<string, unknown>, K extends keyof T>(
-  obj: T,
-  keys: K[]
-): Pick<T, K> {
-  const result = {} as Pick<T, K>;
-  for (const key of keys) {
-    if (key !== '__proto__' && Object.prototype.hasOwnProperty.call(obj, key)) {
-      result[key] = obj[key];
-    }
-  }
-  return result;
-}
-
-/**
  * Creates a shallow copy of an object omitting specified keys.
  */
 export function omit<T extends Record<string, unknown>, K extends keyof T>(

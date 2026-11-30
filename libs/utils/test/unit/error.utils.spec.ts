@@ -47,6 +47,23 @@ describe('error.utils', () => {
       ],
       ['a quoted approve signature', '{"approveSig":"abc123"}', '{"approveSig":"[REDACTED]"}'],
       [
+        'a prefixed environment token',
+        'GITHUB_TOKEN=abc123 rejected',
+        'GITHUB_TOKEN=[REDACTED] rejected'
+      ],
+      ['a prefixed environment API key', 'MY_API_KEY=abc123', 'MY_API_KEY=[REDACTED]'],
+      [
+        'a GitHub personal access token',
+        'auth ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123 failed',
+        'auth [REDACTED_KEY] failed'
+      ],
+      [
+        'a fine-grained GitHub token',
+        'auth github_pat_11ABCDEFG0123456789_abcdefghij failed',
+        'auth [REDACTED_KEY] failed'
+      ],
+      ['a word merely ending in key', 'monkey=banana', 'monkey=banana'],
+      [
         'a bearer credential after a quoted key',
         '{"token":Bearer abc123}',
         '{"token":[REDACTED] [REDACTED]}'

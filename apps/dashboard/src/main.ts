@@ -20,13 +20,6 @@ export function configureAngularRuntimeMode(isProd = Boolean(import.meta.env?.PR
 }
 
 /**
- * Returns a readiness marker indicating the dashboard module is loaded.
- */
-export function initDashboard(): { status: string } {
-  return { status: 'initialized' };
-}
-
-/**
  * Bootstraps the standalone Angular War Room application.
  */
 export function startApp(): Promise<unknown> {

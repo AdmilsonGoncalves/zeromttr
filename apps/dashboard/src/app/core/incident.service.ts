@@ -38,16 +38,10 @@ import {
   type IncidentTransitionEvent,
   type ReasoningSource,
   type SimulateDecisionPayload,
-  type TargetCapabilities,
   type TargetSaturation,
   type TargetStatusResponse
 } from './contract.js';
-import {
-  DashboardApiErrorCode,
-  DecisionUiStatus,
-  FsmStageStatus,
-  FsmVirtualState
-} from './constants.js';
+import { DashboardApiErrorCode, FsmStageStatus, FsmVirtualState } from './constants.js';
 import type { TranslationDictionary } from './i18n/i18n.service.js';
 
 export interface DemoActionResult {
@@ -152,21 +146,9 @@ export class IncidentService {
   private readonly liveWaitExceededListeners = new Set<(seconds: number) => void>();
 
   readonly currentIncident = signal<IncidentDetail | null>(null);
-  readonly lastSuppressedAlert = signal<AlertSuppressedEvent | null>(null);
-  readonly lastLlmFailure = signal<IncidentLlmFailedEvent | null>(null);
   readonly targetStatus = signal<TargetStatusResponse | null>(null);
   readonly targetServiceName = computed<string>(() => this.targetStatus()?.service ?? '');
-  readonly targetCapabilities = computed<TargetCapabilities>(
-    () =>
-      this.targetStatus()?.capabilities ?? {
-        chaosSimulation: false,
-        healthyTrafficToggle: false
-      }
-  );
   readonly targetMetrics = computed(() => this.targetStatus()?.metrics ?? null);
-  readonly targetSaturation = computed<TargetSaturation | null>(() =>
-    resolveTargetSaturation(this.targetMetrics())
-  );
   readonly demoModeEnabled = signal<boolean>(false);
   readonly requireDemoKey = signal<boolean>(true);
   readonly telemetryHistory = signal<TelemetryHistoryPoint[]>([]);
@@ -192,16 +174,16 @@ export class IncidentService {
   private targetStatusRequestSeq = 0;
   // Fetch tokens of in-flight detail requests per incident: each request releases only its own token
   private readonly pendingHydrations = new Map<string, Set<number>>();
+  // Incidents whose latest detail fetch failed: their terminal transition must still retry the hydration
+  private readonly failedHydrations = new Set<string>();
   private targetStatusPollPending = false;
   private simulateDecisionInFlight: Promise<DemoActionResult> | null = null;
   readonly isTogglingTraffic = signal<boolean>(false);
   readonly awaitingIncidentStart = signal<boolean>(false);
   readonly liveWaitSeconds = signal<number>(0);
   readonly stagedSseState = signal<IncidentState | null>(null);
-  readonly decisionStatus = signal<DecisionUiStatus>(DecisionUiStatus.IDLE);
   readonly decisionStatusCode = signal<number | null>(null);
   readonly decisionError = signal<string | null>(null);
-  readonly loadError = signal<string | null>(null);
 
   readonly displayedFsmState = computed<IncidentState | undefined>(() => {
     const incident = this.currentIncident();
@@ -720,7 +702,6 @@ export class IncidentService {
     if (isNonEmptyString(targetService) && payload.service !== targetService) {
       return;
     }
-    this.lastLlmFailure.set(payload);
     for (const listener of this.llmFailedListeners) {
       listener(payload);
     }
@@ -733,7 +714,6 @@ export class IncidentService {
     }
 
     const wasAwaitingIncidentStart = this.awaitingIncidentStart();
-    this.lastSuppressedAlert.set(payload);
     if (wasAwaitingIncidentStart) {
       this.awaitingIncidentStart.set(false);
       this.stopLiveWaitTimer();
@@ -798,6 +778,7 @@ export class IncidentService {
     if (!current || current.id !== payload.incidentId) {
       // A newer incident took over the view: earlier hydrations must not pull it back
       this.pendingHydrations.clear();
+      this.failedHydrations.clear();
       this.activeIncidentFetchToken++;
       this.bumpIncidentGeneration(payload.incidentId);
       this.clearVisualStateQueue();
@@ -818,7 +799,9 @@ export class IncidentService {
     // A terminal transition of another incident (e.g. a demo reset closing stale ones) must not pull the view away
     // ...unless that incident is still being hydrated: the pending fetch would be discarded and the view left stale
     const hydrateIfMissing =
-      !TERMINAL_INCIDENT_STATES.has(payload.to) || this.pendingHydrations.has(payload.incidentId);
+      !TERMINAL_INCIDENT_STATES.has(payload.to) ||
+      this.pendingHydrations.has(payload.incidentId) ||
+      this.failedHydrations.has(payload.incidentId);
     const applied = this.patchCurrentIncident(
       payload.incidentId,
       baseUrl,
@@ -923,12 +906,9 @@ export class IncidentService {
         if (isNonEmptyArray<IncidentDetail>(incidents)) {
           await this.fetchIncident(incidents[0].id, baseUrl);
         }
-        this.loadError.set(null);
-      } else {
-        this.loadError.set(`Failed to fetch incidents: HTTP ${res.status}`);
       }
-    } catch (err) {
-      this.loadError.set(toErrorMessage(err));
+    } catch {
+      // Best effort: SSE and the status polling bring the War Room up to date once the API answers
     }
   }
 
@@ -980,18 +960,18 @@ export class IncidentService {
           !this.dismissedIncidentIds.has(id) &&
           currentGeneration === generationAtStart
         ) {
+          this.failedHydrations.delete(id);
           this.currentIncident.set(detail);
-          this.loadError.set(null);
           return true;
         }
         return false;
-      } else {
-        this.loadError.set(`Failed to fetch incident ${id}: HTTP ${res.status}`);
-        return false;
       }
-    } catch (err) {
+      this.failedHydrations.add(id);
+      return false;
+    } catch {
+      // A failed detail fetch leaves the view as is; the next SSE event or poll hydrates it again
       if (token === this.activeIncidentFetchToken && !this.dismissedIncidentIds.has(id)) {
-        this.loadError.set(toErrorMessage(err));
+        this.failedHydrations.add(id);
       }
       return false;
     } finally {
@@ -1055,14 +1035,9 @@ export class IncidentService {
         this.targetStatus.set(status);
         this.appendTelemetrySample(status);
         this.syncLiveModeWithActiveTraffic();
-        this.loadError.set(null);
-      } else {
-        this.loadError.set(`Failed to fetch target status: HTTP ${res.status}`);
       }
-    } catch (err) {
-      if (requestSeq === this.targetStatusRequestSeq) {
-        this.loadError.set(toErrorMessage(err));
-      }
+    } catch {
+      // Transient: the next polling tick retries
     }
   }
 
@@ -1577,6 +1552,7 @@ export class IncidentService {
       // A detail fetch still pending (e.g. at startup) must not re-select its incident while the new one is awaited
       this.activeIncidentFetchToken++;
       this.pendingHydrations.clear();
+      this.failedHydrations.clear();
 
       this.clearVisualStateQueue();
       this.chaosTriggeredAtMs = Date.now();
@@ -1625,6 +1601,7 @@ export class IncidentService {
         this.activeIncidentFetchToken++;
         // An abandoned fetch must not be revived by a later terminal transition and re-select its incident
         this.pendingHydrations.clear();
+        this.failedHydrations.clear();
         const current = this.currentIncident();
         if (current) {
           this.dismissedIncidentIds.add(current.id);
@@ -1731,7 +1708,6 @@ export class IncidentService {
     payload: DecisionPayload,
     baseUrl = ''
   ): Promise<boolean> {
-    this.decisionStatus.set(DecisionUiStatus.LOADING);
     try {
       const res = await fetch(
         `${baseUrl}/api/incidents/${encodeURIComponent(incidentId)}/decision`,
@@ -1744,16 +1720,13 @@ export class IncidentService {
 
       this.decisionStatusCode.set(res.status);
       if (res.ok) {
-        this.decisionStatus.set(DecisionUiStatus.SUCCESS);
         this.decisionError.set(null);
         return true;
       }
       const data = (await res.json().catch(() => null)) as { error?: string } | null;
-      this.decisionStatus.set(DecisionUiStatus.ERROR);
       this.decisionError.set(data?.error ?? null);
       return false;
     } catch (err) {
-      this.decisionStatus.set(DecisionUiStatus.ERROR);
       this.decisionStatusCode.set(null);
       this.decisionError.set(toErrorMessage(err));
       return false;

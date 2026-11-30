@@ -27,13 +27,6 @@ export function clamp(value: number, min: number, max: number): number {
 }
 
 /**
- * Checks if a number falls within the specified [min, max] range (inclusive).
- */
-export function inRange(value: number, min: number, max: number): boolean {
-  return value >= min && value <= max;
-}
-
-/**
  * Rounds a number to a specified number of decimal digits with standard rounding.
  */
 export function round(value: number, decimals = 0): number {
