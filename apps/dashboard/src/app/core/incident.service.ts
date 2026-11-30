@@ -38,12 +38,13 @@ import {
   type IncidentTransitionEvent,
   type ReasoningSource,
   type SimulateDecisionPayload,
-  type TargetSaturation,
   type TargetStatusResponse
 } from './contract.js';
 import { browserEnv } from './browser-env.js';
-import { DashboardApiErrorCode, FsmStageStatus, FsmVirtualState } from './constants.js';
+import { DashboardApiErrorCode } from './constants.js';
+import { buildFsmStages, resolveFsmHintKey, type FsmStageItem } from './fsm-stages.js';
 import { incidentStateMeta } from './incident-state-meta.js';
+import { resolveTargetSaturation } from './target-saturation.js';
 import type { TranslationDictionary } from './i18n/i18n.service.js';
 
 export interface DemoActionResult {
@@ -54,12 +55,7 @@ export interface DemoActionResult {
   retryAfterSeconds?: number;
 }
 
-export interface FsmStageItem {
-  state: IncidentState | FsmVirtualState;
-  labelKey: keyof TranslationDictionary;
-  tooltipKey: keyof TranslationDictionary;
-  status: FsmStageStatus;
-}
+export type { FsmStageItem } from './fsm-stages.js';
 
 export interface TelemetryHistoryPoint {
   timestampMs: number;
@@ -72,26 +68,6 @@ export interface TelemetryHistoryPoint {
   poolMax: number;
   saturationResourceLabel?: string;
   healthyTrafficActive: boolean;
-}
-
-function resolveTargetSaturation(
-  metrics: TargetStatusResponse['metrics'] | null | undefined
-): TargetSaturation | null {
-  if (!metrics) {
-    return null;
-  }
-  if (metrics.saturation) {
-    return metrics.saturation;
-  }
-  if ([metrics.poolActive, metrics.poolWaiting, metrics.poolMax].some(isFilled)) {
-    return {
-      resourceLabel: 'DB Pool',
-      active: metrics.poolActive ?? 0,
-      waiting: metrics.poolWaiting ?? 0,
-      max: metrics.poolMax ?? 0
-    };
-  }
-  return null;
 }
 
 const LIVE_DEMO_KEY_STORAGE_KEY = 'zeromttr_live_demo_key';
@@ -289,156 +265,17 @@ export class IncidentService {
     return this.currentIncident()?.rca?.piiGuardAudit.leakedPatternsDetected ?? 0;
   });
 
-  readonly fsmStages = computed<FsmStageItem[]>(() => {
-    const incident = this.currentIncident();
-    const currentState = this.displayedFsmState();
-    const isAwaitingAlert = this.awaitingIncidentStart() && !currentState;
+  readonly fsmStages = computed<FsmStageItem[]>(() =>
+    buildFsmStages({
+      currentState: this.displayedFsmState(),
+      transitions: this.currentIncident()?.transitions ?? [],
+      isAwaitingStart: this.awaitingIncidentStart()
+    })
+  );
 
-    const orderedIncidentStages: Array<{
-      state: IncidentState;
-      labelKey: keyof TranslationDictionary;
-      tooltipKey: keyof TranslationDictionary;
-    }> = [
-      {
-        state: IncidentState.RECEIVED,
-        labelKey: 'fsmReceivedLabel',
-        tooltipKey: 'fsmReceivedTip'
-      },
-      {
-        state: IncidentState.INVESTIGATING,
-        labelKey: 'fsmInvestigatingLabel',
-        tooltipKey: 'fsmInvestigatingTip'
-      },
-      {
-        state: IncidentState.ENRICHING,
-        labelKey: 'fsmEnrichingLabel',
-        tooltipKey: 'fsmEnrichingTip'
-      },
-      {
-        state: IncidentState.REMEDIATING,
-        labelKey: 'fsmRemediatingLabel',
-        tooltipKey: 'fsmRemediatingTip'
-      },
-      {
-        state: IncidentState.AWAITING_PR,
-        labelKey: 'fsmAwaitingPrLabel',
-        tooltipKey: 'fsmAwaitingPrTip'
-      },
-      {
-        state: IncidentState.NOTIFIED,
-        labelKey: 'fsmNotifiedLabel',
-        tooltipKey: 'fsmNotifiedTip'
-      },
-      {
-        state:
-          currentState === IncidentState.REJECTED ? IncidentState.REJECTED : IncidentState.RESOLVED,
-        labelKey: currentState === IncidentState.REJECTED ? 'fsmRejectedLabel' : 'fsmResolvedLabel',
-        tooltipKey: currentState === IncidentState.REJECTED ? 'fsmRejectedTip' : 'fsmResolvedTip'
-      }
-    ];
-
-    const awaitingAlertStage: FsmStageItem = {
-      state: FsmVirtualState.AWAITING_ALERT,
-      labelKey: 'fsmAwaitingAlertLabel',
-      tooltipKey: 'fsmAwaitingAlertTip',
-      status: currentState
-        ? FsmStageStatus.COMPLETED
-        : isAwaitingAlert
-          ? FsmStageStatus.ACTIVE
-          : FsmStageStatus.PENDING
-    };
-
-    if (!currentState) {
-      return [
-        awaitingAlertStage,
-        ...orderedIncidentStages.map((stage) => ({ ...stage, status: FsmStageStatus.PENDING }))
-      ];
-    }
-
-    if (currentState === IncidentState.FAILED) {
-      const transitions = incident?.transitions ?? [];
-      const failedTransition = [...transitions]
-        .reverse()
-        .find((t) => t.to === IncidentState.FAILED);
-      const failedFromState = failedTransition?.from ?? null;
-      const failedIdx = failedFromState
-        ? orderedIncidentStages.findIndex((stage) => stage.state === failedFromState)
-        : -1;
-
-      if (failedIdx >= 0) {
-        return [
-          awaitingAlertStage,
-          ...orderedIncidentStages.map((stage, idx) => {
-            if (idx < failedIdx) {
-              return { ...stage, status: FsmStageStatus.COMPLETED };
-            }
-            if (idx === failedIdx) {
-              return {
-                ...stage,
-                labelKey: 'fsmFailedLabel' as const,
-                status: FsmStageStatus.FAILED
-              };
-            }
-            return { ...stage, status: FsmStageStatus.PENDING };
-          })
-        ];
-      }
-
-      const visited = new Set<IncidentState>(
-        transitions.map((t) => t.to).filter((s) => s !== IncidentState.FAILED)
-      );
-      let failedMarked = false;
-      return [
-        awaitingAlertStage,
-        ...orderedIncidentStages.map((stage) => {
-          if (visited.has(stage.state)) {
-            return { ...stage, status: FsmStageStatus.COMPLETED };
-          }
-          if (!failedMarked) {
-            failedMarked = true;
-            return {
-              ...stage,
-              labelKey: 'fsmFailedLabel' as const,
-              status: FsmStageStatus.FAILED
-            };
-          }
-          return { ...stage, status: FsmStageStatus.PENDING };
-        })
-      ];
-    }
-
-    const activeIdx = orderedIncidentStages.findIndex((s) => s.state === currentState);
-    const isTerminal = incidentStateMeta(currentState).isDecided;
-
-    return [
-      awaitingAlertStage,
-      ...orderedIncidentStages.map((stage, idx) => {
-        if (idx < activeIdx) {
-          return { ...stage, status: FsmStageStatus.COMPLETED };
-        }
-        if (idx === activeIdx) {
-          return {
-            ...stage,
-            status:
-              currentState === IncidentState.REJECTED
-                ? FsmStageStatus.FAILED
-                : isTerminal
-                  ? FsmStageStatus.COMPLETED
-                  : FsmStageStatus.ACTIVE
-          };
-        }
-        return { ...stage, status: FsmStageStatus.PENDING };
-      })
-    ];
-  });
-
-  readonly fsmHintKey = computed<keyof TranslationDictionary>(() => {
-    const state = this.displayedFsmState();
-    if (!state) {
-      return this.awaitingIncidentStart() ? 'fsmHintAwaitingAlert' : 'fsmHintIdle';
-    }
-    return incidentStateMeta(state).hintKey;
-  });
+  readonly fsmHintKey = computed<keyof TranslationDictionary>(() =>
+    resolveFsmHintKey(this.displayedFsmState(), this.awaitingIncidentStart())
+  );
 
   /**
    * Updates the active demo execution mode (`live` or `replay`) and persists it for authorized cross-tab restoration.
