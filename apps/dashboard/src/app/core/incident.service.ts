@@ -621,15 +621,7 @@ export class IncidentService {
     this.stopLiveWaitTimer();
     const curr = this.currentIncident();
     if (!curr || curr.id !== incidentId) {
-      this.pendingHydrations.set(incidentId, (this.pendingHydrations.get(incidentId) ?? 0) + 1);
-      void this.fetchIncident(incidentId, baseUrl).finally(() => {
-        const remaining = (this.pendingHydrations.get(incidentId) ?? 0) - 1;
-        if (remaining > 0) {
-          this.pendingHydrations.set(incidentId, remaining);
-        } else {
-          this.pendingHydrations.delete(incidentId);
-        }
-      });
+      void this.fetchIncident(incidentId, baseUrl);
     }
   }
 
@@ -971,6 +963,8 @@ export class IncidentService {
     }
     const token = ++this.activeIncidentFetchToken;
     const generationAtStart = this.incidentUpdateGeneration.get(id) ?? 0;
+    // Tracked for every caller (startup, polling, SSE): a terminal transition mid-fetch must hydrate again
+    this.pendingHydrations.set(id, (this.pendingHydrations.get(id) ?? 0) + 1);
     try {
       const res = await fetch(`${baseUrl}/api/incidents/${encodeURIComponent(id)}`);
       if (token !== this.activeIncidentFetchToken || this.dismissedIncidentIds.has(id)) {
@@ -998,6 +992,13 @@ export class IncidentService {
         this.loadError.set(toErrorMessage(err));
       }
       return false;
+    } finally {
+      const remaining = (this.pendingHydrations.get(id) ?? 0) - 1;
+      if (remaining > 0) {
+        this.pendingHydrations.set(id, remaining);
+      } else {
+        this.pendingHydrations.delete(id);
+      }
     }
   }
 

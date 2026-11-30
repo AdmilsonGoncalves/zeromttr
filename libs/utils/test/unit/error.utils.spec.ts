@@ -51,7 +51,8 @@ describe('error.utils', () => {
 
     it.each([
       ['double', String.raw`{"password":"a\"hunter2"}`, `{"password":"[REDACTED]"}`],
-      ['single', String.raw`{'secret':'a\'hunter2'}`, `{'secret':"[REDACTED]"}`]
+      ['single', String.raw`{'secret':'a\'hunter2'}`, `{'secret':"[REDACTED]"}`],
+      ['bearer double', String.raw`{"password":"Bearer abc\"hunter2"}`, `{"password":"[REDACTED]"}`]
     ])(
       'should redact the whole %s-quoted secret even when it contains escaped quotes',
       (_quote, input, expected) => {

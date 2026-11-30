@@ -24,8 +24,7 @@ export function redactSecrets(rawMessage: string): string {
     rawMessage
       .replace(/\s+/g, ' ')
       .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, '$1[REDACTED]@')
-      // Before the key=value rules, which would otherwise consume only the word `Bearer` and expose the credential
-      .replace(/\bBearer\s+[^\s"'},;]+/gi, 'Bearer [REDACTED]')
+      // Quoted values first: the Bearer rule would otherwise consume the backslash of an escaped quote and cut the value short
       .replace(
         new RegExp(
           `(\\b(?:${SECRET_KEY_NAMES})["']?\\s*[=:]\\s*)(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*')`,
@@ -33,6 +32,8 @@ export function redactSecrets(rawMessage: string): string {
         ),
         '$1"[REDACTED]"'
       )
+      // Before the unquoted rule, which would otherwise consume only the word `Bearer` and expose the credential
+      .replace(/\bBearer\s+[^\s"'},;]+/gi, 'Bearer [REDACTED]')
       .replace(
         new RegExp(`(\\b(?:${SECRET_KEY_NAMES})["']?\\s*[=:]\\s*)[^&\\s,;"'}]+`, 'gi'),
         '$1[REDACTED]'
