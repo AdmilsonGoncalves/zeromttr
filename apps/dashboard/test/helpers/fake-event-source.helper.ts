@@ -1,6 +1,14 @@
 export interface FakeEventSourceHandle {
   /** Dispatches an SSE event with the given JSON payload to the listeners of every open connection. */
   emit(type: string, payload: Record<string, unknown>): void;
+  /** Dispatches an SSE event whose data is sent as is (for malformed payloads). */
+  emitRaw(type: string, data: string): void;
+  /** Fires `onopen` on the open connections. */
+  open(): void;
+  /** Fires `onerror` on the open connections, which stay open (the browser retries by itself). */
+  error(): void;
+  /** Closes the latest connection and fires its `onerror`, like a connection lost for good. */
+  errorAndClose(): void;
   /** Restores the original global EventSource. */
   restore(): void;
 }
@@ -32,16 +40,34 @@ export function installFakeEventSource(): FakeEventSourceHandle {
   }
   globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
 
-  return {
-    emit(type, payload) {
-      for (const connection of connections) {
-        if (connection.readyState === FakeEventSource.CLOSED) {
-          continue;
-        }
-        for (const handler of connection.listeners.get(type) ?? []) {
-          handler({ data: JSON.stringify(payload) } as MessageEvent);
-        }
+  const openConnections = (): FakeEventSource[] =>
+    connections.filter((connection) => connection.readyState !== FakeEventSource.CLOSED);
+
+  const emitRaw = (type: string, data: string): void => {
+    for (const connection of openConnections()) {
+      for (const handler of connection.listeners.get(type) ?? []) {
+        handler({ data } as MessageEvent);
       }
+    }
+  };
+
+  return {
+    emit: (type, payload) => emitRaw(type, JSON.stringify(payload)),
+    emitRaw,
+    open: () => {
+      for (const connection of openConnections()) {
+        connection.onopen?.();
+      }
+    },
+    error: () => {
+      for (const connection of openConnections()) {
+        connection.onerror?.();
+      }
+    },
+    errorAndClose: () => {
+      const latest = connections[connections.length - 1];
+      latest?.close();
+      latest?.onerror?.();
     },
     restore() {
       globalThis.EventSource = originalEventSource;

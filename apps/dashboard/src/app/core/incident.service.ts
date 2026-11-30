@@ -8,13 +8,11 @@ import {
   isNumber,
   percentage,
   round,
-  safeJsonParse,
   toErrorMessage
 } from '@zeromttr/utils';
 import { CONTENT_TYPE, HTTP_HEADERS, HTTP_STATUS } from '@zeromttr/utils/http';
 import {
   type AlertSuppressedEvent,
-  AlertSuppressedEventSchema,
   DecisionAction,
   type DecisionPayload,
   type DemoConfigResponse,
@@ -24,11 +22,9 @@ import {
   type IncidentDecisionEvent,
   type IncidentDetail,
   type IncidentDocsEvent,
-  IncidentEventType,
   IncidentExecutionMode,
   type IncidentFinopsEvent,
   type IncidentLlmFailedEvent,
-  IncidentLlmFailedEventSchema,
   type IncidentMode,
   type IncidentNotifiedEvent,
   type IncidentRcaEvent,
@@ -40,6 +36,7 @@ import {
   type TargetStatusResponse
 } from './contract.js';
 import { browserEnv } from './browser-env.js';
+import { IncidentEventStream } from './incident-event-stream.js';
 import { buildFsmStages, resolveFsmHintKey, type FsmStageItem } from './fsm-stages.js';
 import { incidentStateMeta } from './incident-state-meta.js';
 import { resolveTargetSaturation } from './target-saturation.js';
@@ -86,10 +83,23 @@ const TARGET_STATUS_TIMEOUT_MS = 25_000;
   providedIn: 'root'
 })
 export class IncidentService {
-  private eventSource: EventSource | null = null;
+  private readonly eventStream = new IncidentEventStream({
+    onConnectionChange: (connected) => this.sseConnected.set(connected),
+    isDismissed: (incidentId) => this.dismissedIncidentIds.has(incidentId),
+    reconnect: (baseUrl) => this.connectSse(baseUrl),
+    onCreated: (payload) => this.handleCreatedEvent(payload),
+    onTransition: (payload, baseUrl) => this.handleTransitionEvent(payload, baseUrl),
+    onRca: (payload, baseUrl) => this.handleRcaEvent(payload, baseUrl),
+    onFinops: (payload, baseUrl) => this.handleFinopsEvent(payload, baseUrl),
+    onDocs: (payload, baseUrl) => this.handleDocsEvent(payload, baseUrl),
+    onRemediation: (payload, baseUrl) => this.handleRemediationEvent(payload, baseUrl),
+    onNotified: (payload, baseUrl) => this.handleNotifiedEvent(payload, baseUrl),
+    onDecision: (payload, baseUrl) => this.handleDecisionEvent(payload, baseUrl),
+    onLlmFailed: (payload) => this.handleLlmFailedEvent(payload),
+    onAlertSuppressed: (payload) => this.handleAlertSuppressedEvent(payload)
+  });
   private liveWaitTimer: ReturnType<typeof setInterval> | null = null;
   private targetStatusPollTimer: ReturnType<typeof setInterval> | null = null;
-  private sseReconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private visualStepTimer: ReturnType<typeof setTimeout> | null = null;
   private demoConfigRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private demoConfigRetryResolve: (() => void) | null = null;
@@ -408,90 +418,10 @@ export class IncidentService {
    * Opens an SSE subscription to stream real-time incident lifecycle updates.
    */
   connectSse(baseUrl = ''): void {
-    if (this.eventSource) {
+    if (this.eventStream.isActive) {
       this.disconnectSse();
     }
-
-    try {
-      const es = new EventSource(`${baseUrl}/api/events`);
-      this.eventSource = es;
-      this.attachSseLifecycle(es, baseUrl);
-      this.registerSseEventHandlers(es, baseUrl);
-    } catch {
-      this.sseConnected.set(false);
-    }
-  }
-
-  private attachSseLifecycle(es: EventSource, baseUrl: string): void {
-    es.onopen = (): void => {
-      this.sseConnected.set(true);
-    };
-
-    es.onerror = (): void => {
-      this.sseConnected.set(false);
-      if (es.readyState === EventSource.CLOSED && !this.sseReconnectTimer) {
-        this.sseReconnectTimer = setTimeout(() => {
-          this.sseReconnectTimer = null;
-          this.connectSse(baseUrl);
-        }, 3000);
-      }
-    };
-
-    es.addEventListener(IncidentEventType.HEARTBEAT, (_evt: MessageEvent) => {
-      this.sseConnected.set(true);
-    });
-  }
-
-  private registerSseEventHandlers(es: EventSource, baseUrl: string): void {
-    this.registerIncidentListener<IncidentCreatedEvent>(es, IncidentEventType.CREATED, (payload) =>
-      this.handleCreatedEvent(payload)
-    );
-    this.registerIncidentListener<IncidentTransitionEvent>(
-      es,
-      IncidentEventType.TRANSITION,
-      (payload) => this.handleTransitionEvent(payload, baseUrl)
-    );
-    this.registerIncidentListener<IncidentRcaEvent>(es, IncidentEventType.RCA, (payload) =>
-      this.handleRcaEvent(payload, baseUrl)
-    );
-    this.registerIncidentListener<IncidentFinopsEvent>(es, IncidentEventType.FINOPS, (payload) =>
-      this.handleFinopsEvent(payload, baseUrl)
-    );
-    this.registerIncidentListener<IncidentDocsEvent>(es, IncidentEventType.DOCS, (payload) =>
-      this.handleDocsEvent(payload, baseUrl)
-    );
-    this.registerIncidentListener<IncidentRemediationEvent>(
-      es,
-      IncidentEventType.REMEDIATION,
-      (payload) => this.handleRemediationEvent(payload, baseUrl)
-    );
-    this.registerIncidentListener<IncidentNotifiedEvent>(
-      es,
-      IncidentEventType.NOTIFIED,
-      (payload) => this.handleNotifiedEvent(payload, baseUrl)
-    );
-    this.registerIncidentListener<IncidentDecisionEvent>(
-      es,
-      IncidentEventType.DECISION,
-      (payload) => this.handleDecisionEvent(payload, baseUrl)
-    );
-    this.registerIncidentListener<IncidentLlmFailedEvent>(
-      es,
-      IncidentEventType.LLM_FAILED,
-      (payload) => {
-        const parsed = IncidentLlmFailedEventSchema.safeParse(payload);
-        if (parsed.success) {
-          this.handleLlmFailedEvent(parsed.data);
-        }
-      }
-    );
-    es.addEventListener(IncidentEventType.ALERT_SUPPRESSED, (evt: MessageEvent) => {
-      const parsed = AlertSuppressedEventSchema.safeParse(safeJsonParse<unknown>(evt.data));
-      if (!parsed.success || !isNonEmptyString(parsed.data.incidentId)) {
-        return;
-      }
-      this.handleAlertSuppressedEvent(parsed.data);
-    });
+    this.eventStream.connect(baseUrl);
   }
 
   private handleLlmFailedEvent(payload: IncidentLlmFailedEvent): void {
@@ -524,20 +454,6 @@ export class IncidentService {
     for (const listener of this.alertSuppressedListeners) {
       listener(payload);
     }
-  }
-
-  private registerIncidentListener<T extends { incidentId: string }>(
-    es: EventSource,
-    eventType: string,
-    handler: (payload: T) => void
-  ): void {
-    es.addEventListener(eventType, (evt: MessageEvent) => {
-      const payload = safeJsonParse<T>(evt.data);
-      if (!payload || this.dismissedIncidentIds.has(payload.incidentId)) {
-        return;
-      }
-      handler(payload);
-    });
   }
 
   private patchCurrentIncident(
@@ -681,14 +597,7 @@ export class IncidentService {
   disconnectSse(): void {
     this.stopLiveWaitTimer();
     this.clearVisualStateQueue();
-    if (this.sseReconnectTimer) {
-      clearTimeout(this.sseReconnectTimer);
-      this.sseReconnectTimer = null;
-    }
-    if (this.eventSource) {
-      this.eventSource.close();
-      this.eventSource = null;
-    }
+    this.eventStream.disconnect();
     this.sseConnected.set(false);
   }
 
