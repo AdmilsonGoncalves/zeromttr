@@ -58,5 +58,8 @@ export const INCIDENT_STATE_META: Readonly<Record<IncidentState, IncidentStateMe
  * Metadata of a state received from the API, tolerating a value this build does not know yet.
  */
 export function incidentStateMeta(state: string): IncidentStateMeta {
-  return (INCIDENT_STATE_META as Record<string, IncidentStateMeta | undefined>)[state] ?? ACTIVE;
+  // Own properties only: a state such as 'constructor' must not resolve to an inherited member of Object.prototype
+  return Object.prototype.hasOwnProperty.call(INCIDENT_STATE_META, state)
+    ? INCIDENT_STATE_META[state as IncidentState]
+    : ACTIVE;
 }

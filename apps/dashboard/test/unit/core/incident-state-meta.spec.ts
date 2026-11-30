@@ -71,4 +71,15 @@ describe('incident state metadata', () => {
     expect(meta.isTerminal).toBe(false);
     expect(meta.isDecided).toBe(false);
   });
+
+  it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty'])(
+    'should treat the inherited object member %s as an open incident',
+    (inherited) => {
+      const meta = incidentStateMeta(inherited);
+
+      expect(meta.isTerminal).toBe(false);
+      expect(meta.isDecided).toBe(false);
+      expect(meta.hintKey).toBeDefined();
+    }
+  );
 });

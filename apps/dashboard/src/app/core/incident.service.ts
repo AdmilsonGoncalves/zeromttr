@@ -576,7 +576,10 @@ export class IncidentService {
   }
 
   private handleDecisionEvent(payload: IncidentDecisionEvent, baseUrl: string): void {
-    this.clearVisualStateQueue();
+    // The staged display belongs to the selected incident: a decision on another one must not discard it
+    if (this.currentIncident()?.id === payload.incidentId) {
+      this.clearVisualStateQueue();
+    }
     this.patchCurrentIncident(payload.incidentId, baseUrl, false, (curr) => ({
       ...curr,
       decision: payload.action,
@@ -675,6 +678,10 @@ export class IncidentService {
           currentGeneration === generationAtStart
         ) {
           this.failedHydrations.delete(id);
+          // Staging belongs to the incident it was built for; a refresh of the same incident keeps it
+          if (this.currentIncident()?.id !== id) {
+            this.clearVisualStateQueue();
+          }
           this.currentIncident.set(detail);
           return true;
         }
