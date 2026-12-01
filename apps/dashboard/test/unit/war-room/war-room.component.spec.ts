@@ -13,6 +13,7 @@ import {
 import { I18nService, Language } from '../../../src/app/core/i18n/i18n.service.js';
 import { IncidentService } from '../../../src/app/core/incident.service.js';
 import { SystemSettingsService } from '../../../src/app/core/system-settings.service.js';
+import { DemoSettingsFacade } from '../../../src/app/shared/demo-settings/demo-settings.facade.js';
 import { MOCK_INCIDENT } from '../../../mock-server/mock-data.js';
 import { createWithInjector } from '../../helpers/di.helper.js';
 
@@ -38,7 +39,8 @@ describe('WarRoomComponent', () => {
     // Instantiate component inside a synthetic Angular injection context
     component = createWithInjector(WarRoomComponent, [
       { provide: I18nService, useValue: i18n },
-      { provide: IncidentService, useValue: incidentService }
+      { provide: IncidentService, useValue: incidentService },
+      { provide: DemoSettingsFacade, useClass: DemoSettingsFacade, deps: [] }
     ]);
   });
 
@@ -197,6 +199,49 @@ describe('WarRoomComponent', () => {
     );
   });
 
+  it('should send a rejection from the War Room and tell the user, or report why it failed', async () => {
+    const simSpy = vi
+      .spyOn(incidentService, 'simulateDecision')
+      .mockResolvedValueOnce({ ok: true, status: 200 })
+      .mockResolvedValueOnce({ ok: false, status: 403, error: 'Forbidden' });
+    const toastSpy = vi.spyOn(component.messageService, 'add');
+
+    await component.onSimulateRejection();
+    expect(simSpy).toHaveBeenCalledWith('reject');
+    expect(toastSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        // Red like the Reject button, even though a rejection is a deliberate outcome and not a failure
+        severity: 'error',
+        summary: i18n.t('toastDecisionRejectedSummary')
+      })
+    );
+
+    toastSpy.mockClear();
+    await component.onSimulateRejection();
+    expect(toastSpy).toHaveBeenCalledTimes(1);
+    expect(toastSpy).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
+  });
+
+  it('should only say the service stays degraded after a rejection in live mode', async () => {
+    vi.spyOn(incidentService, 'simulateDecision').mockResolvedValue({ ok: true, status: 200 });
+    const toastSpy = vi.spyOn(component.messageService, 'add');
+
+    incidentService.activeMode.set(IncidentExecutionMode.LIVE);
+    await component.onSimulateRejection();
+    expect(toastSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ detail: i18n.t('toastDecisionRejectedLiveDetail') })
+    );
+
+    incidentService.activeMode.set(IncidentExecutionMode.REPLAY);
+    await component.onSimulateRejection();
+    expect(toastSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ detail: i18n.t('toastDecisionRejectedDetail') })
+    );
+    expect(i18n.t('toastDecisionRejectedDetail')).not.toBe(
+      i18n.t('toastDecisionRejectedLiveDetail')
+    );
+  });
+
   it('should display error or warning toast on 403, 429 and network errors from demo actions', async () => {
     const toastSpy = vi.spyOn(component.messageService, 'add');
 
@@ -337,7 +382,8 @@ describe('WarRoomComponent', () => {
     const warRoom = createWithInjector(WarRoomComponent, [
       { provide: I18nService, useValue: i18n },
       { provide: IncidentService, useValue: incidentService },
-      { provide: SystemSettingsService, useValue: settingsService }
+      { provide: SystemSettingsService, useValue: settingsService },
+      { provide: DemoSettingsFacade, useClass: DemoSettingsFacade, deps: [] }
     ]);
     const toastSpy = vi.spyOn(warRoom.messageService, 'add');
 

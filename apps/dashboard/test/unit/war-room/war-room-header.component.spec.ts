@@ -38,15 +38,36 @@ describe('WarRoomHeaderComponent', () => {
     expect(langSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('should track demoModeEnabled and requireDemoKey inputs in signals', () => {
+  it('should track the demoModeEnabled input in a signal', () => {
     expect(component.demoModeEnabledSignal()).toBe(false);
-    expect(component.requireDemoKeySignal()).toBe(true);
 
     component.demoModeEnabled = true;
-    component.requireDemoKey = false;
 
     expect(component.demoModeEnabledSignal()).toBe(true);
-    expect(component.requireDemoKeySignal()).toBe(false);
+  });
+
+  it('should not relay any demo control state or event through the header', () => {
+    const relayed = [
+      'activeMode',
+      'isWorkflowRunning',
+      'liveDemoKey',
+      'requireDemoKey',
+      'simulationLockedByTurnstile',
+      'healthyTrafficActive',
+      'isTogglingTraffic',
+      'isResetting',
+      'isSimulating',
+      'modeChange',
+      'liveKeyChange',
+      'toggleHealthyTraffic',
+      'triggerChaos',
+      'resetService'
+    ];
+
+    for (const name of relayed) {
+      expect(component, name).not.toHaveProperty(name);
+    }
+    expect(readFileSync(HEADER_TEMPLATE_PATH, 'utf8')).toContain('<app-demo-settings-container');
   });
 
   it('should delegate demo drawer controls to app-demo-settings and keep header pure', () => {
@@ -55,7 +76,7 @@ describe('WarRoomHeaderComponent', () => {
     expect(html).not.toContain('finopsPayloadReduction');
     expect(html).not.toContain('kpiTtdLabel');
     expect(html).not.toContain('turnstileContainer');
-    expect(html).toContain('<app-demo-settings');
+    expect(html).toContain('<app-demo-settings-container');
     expect(html).toContain('<app-system-settings');
     expect(html).toContain('<app-locale-switcher');
     expect(html).toContain('ms-auto');

@@ -18,6 +18,7 @@ import {
   SystemSettingsService,
   type SaveSettingsResult
 } from '../../core/system-settings.service.js';
+import { browserEnv } from '../../core/browser-env.js';
 
 const SETTINGS_ADMIN_TOKEN_STORAGE_KEY = 'zeromttr_settings_admin_token';
 
@@ -97,13 +98,9 @@ export class SystemSettingsComponent {
   });
 
   constructor() {
-    try {
-      const savedToken = globalThis.sessionStorage?.getItem(SETTINGS_ADMIN_TOKEN_STORAGE_KEY);
-      if (isNonEmptyString(savedToken)) {
-        this.adminTokenSignal.set(savedToken);
-      }
-    } catch {
-      // Ignore storage access errors
+    const savedToken = browserEnv.sessionStorage.get(SETTINGS_ADMIN_TOKEN_STORAGE_KEY);
+    if (isNonEmptyString(savedToken)) {
+      this.adminTokenSignal.set(savedToken);
     }
   }
 
@@ -142,14 +139,10 @@ export class SystemSettingsComponent {
     const next = value ?? '';
     this.adminTokenSignal.set(next);
     this.feedbackSignal.set(null);
-    try {
-      if (isNonEmptyString(next)) {
-        globalThis.sessionStorage?.setItem(SETTINGS_ADMIN_TOKEN_STORAGE_KEY, next);
-      } else {
-        globalThis.sessionStorage?.removeItem(SETTINGS_ADMIN_TOKEN_STORAGE_KEY);
-      }
-    } catch {
-      // Ignore storage access errors
+    if (isNonEmptyString(next)) {
+      browserEnv.sessionStorage.set(SETTINGS_ADMIN_TOKEN_STORAGE_KEY, next);
+    } else {
+      browserEnv.sessionStorage.remove(SETTINGS_ADMIN_TOKEN_STORAGE_KEY);
     }
   }
 

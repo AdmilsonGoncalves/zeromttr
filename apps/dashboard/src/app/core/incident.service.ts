@@ -6,16 +6,12 @@ import {
   isNonEmptyArray,
   isNonEmptyString,
   isNumber,
-  MAX_TIMER_DELAY_MS,
   percentage,
-  round,
-  safeJsonParse,
-  toErrorMessage
+  round
 } from '@zeromttr/utils';
-import { CONTENT_TYPE, HTTP_HEADERS, HTTP_STATUS } from '@zeromttr/utils/http';
+import { HTTP_STATUS } from '@zeromttr/utils/http';
 import {
   type AlertSuppressedEvent,
-  AlertSuppressedEventSchema,
   DecisionAction,
   type DecisionPayload,
   type DemoConfigResponse,
@@ -25,11 +21,9 @@ import {
   type IncidentDecisionEvent,
   type IncidentDetail,
   type IncidentDocsEvent,
-  IncidentEventType,
   IncidentExecutionMode,
   type IncidentFinopsEvent,
   type IncidentLlmFailedEvent,
-  IncidentLlmFailedEventSchema,
   type IncidentMode,
   type IncidentNotifiedEvent,
   type IncidentRcaEvent,
@@ -38,26 +32,20 @@ import {
   type IncidentTransitionEvent,
   type ReasoningSource,
   type SimulateDecisionPayload,
-  type TargetSaturation,
   type TargetStatusResponse
 } from './contract.js';
-import { DashboardApiErrorCode, FsmStageStatus, FsmVirtualState } from './constants.js';
+import { browserEnv } from './browser-env.js';
+import { submitSignedDecision } from './decision-api.js';
+import { DemoApiClient, type DemoActionResult } from './demo-api-client.js';
+import { IncidentEventStream } from './incident-event-stream.js';
+import { buildFsmStages, resolveFsmHintKey, type FsmStageItem } from './fsm-stages.js';
+import { incidentStateMeta } from './incident-state-meta.js';
+import { resolveTargetSaturation } from './target-saturation.js';
+import { TurnstileSession } from './turnstile-session.js';
 import type { TranslationDictionary } from './i18n/i18n.service.js';
 
-export interface DemoActionResult {
-  ok: boolean;
-  status?: number;
-  error?: string;
-  errorCode?: string;
-  retryAfterSeconds?: number;
-}
-
-export interface FsmStageItem {
-  state: IncidentState | FsmVirtualState;
-  labelKey: keyof TranslationDictionary;
-  tooltipKey: keyof TranslationDictionary;
-  status: FsmStageStatus;
-}
+export type { DemoActionResult } from './demo-api-client.js';
+export type { FsmStageItem } from './fsm-stages.js';
 
 export interface TelemetryHistoryPoint {
   timestampMs: number;
@@ -72,38 +60,11 @@ export interface TelemetryHistoryPoint {
   healthyTrafficActive: boolean;
 }
 
-function resolveTargetSaturation(
-  metrics: TargetStatusResponse['metrics'] | null | undefined
-): TargetSaturation | null {
-  if (!metrics) {
-    return null;
-  }
-  if (metrics.saturation) {
-    return metrics.saturation;
-  }
-  if ([metrics.poolActive, metrics.poolWaiting, metrics.poolMax].some(isFilled)) {
-    return {
-      resourceLabel: 'DB Pool',
-      active: metrics.poolActive ?? 0,
-      waiting: metrics.poolWaiting ?? 0,
-      max: metrics.poolMax ?? 0
-    };
-  }
-  return null;
-}
-
 const LIVE_DEMO_KEY_STORAGE_KEY = 'zeromttr_live_demo_key';
 const ACTIVE_MODE_STORAGE_KEY = 'zeromttr_active_mode';
 const VISUAL_STEP_INTERVAL_MS = 450;
 const MAX_TELEMETRY_HISTORY_POINTS = 45;
 const GRAFANA_ALERT_WAIT_WARNING_SECONDS = 45;
-const HUMAN_SESSION_EXPIRES_IN_HEADER = 'X-Human-Session-Expires-In';
-const HUMAN_SESSION_EXPIRY_MARGIN_SECONDS = 5;
-const TERMINAL_INCIDENT_STATES: ReadonlySet<string> = new Set([
-  IncidentState.RESOLVED,
-  IncidentState.REJECTED,
-  IncidentState.FAILED
-]);
 const SIMULATE_DECISION_TIMEOUT_MS = 30_000;
 // A hung status request must not freeze polling, which skips ticks while a poll is pending. Longer than the backend's
 // own target probe (up to ~20 s with the fallback) so an UNREACHABLE answer still arrives.
@@ -116,16 +77,25 @@ const TARGET_STATUS_TIMEOUT_MS = 25_000;
   providedIn: 'root'
 })
 export class IncidentService {
-  private eventSource: EventSource | null = null;
+  private readonly eventStream = new IncidentEventStream({
+    onConnectionChange: (connected) => this.sseConnected.set(connected),
+    isDismissed: (incidentId) => this.dismissedIncidentIds.has(incidentId),
+    reconnect: (baseUrl) => this.connectSse(baseUrl),
+    onCreated: (payload) => this.handleCreatedEvent(payload),
+    onTransition: (payload, baseUrl) => this.handleTransitionEvent(payload, baseUrl),
+    onRca: (payload, baseUrl) => this.handleRcaEvent(payload, baseUrl),
+    onFinops: (payload, baseUrl) => this.handleFinopsEvent(payload, baseUrl),
+    onDocs: (payload, baseUrl) => this.handleDocsEvent(payload, baseUrl),
+    onRemediation: (payload, baseUrl) => this.handleRemediationEvent(payload, baseUrl),
+    onNotified: (payload, baseUrl) => this.handleNotifiedEvent(payload, baseUrl),
+    onDecision: (payload, baseUrl) => this.handleDecisionEvent(payload, baseUrl),
+    onLlmFailed: (payload) => this.handleLlmFailedEvent(payload),
+    onAlertSuppressed: (payload) => this.handleAlertSuppressedEvent(payload)
+  });
   private liveWaitTimer: ReturnType<typeof setInterval> | null = null;
   private targetStatusPollTimer: ReturnType<typeof setInterval> | null = null;
-  private sseReconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private visualStepTimer: ReturnType<typeof setTimeout> | null = null;
   private demoConfigRetryTimer: ReturnType<typeof setTimeout> | null = null;
-  private humanSessionExpiryTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Start order of requests that can observe the human session; only the newest observation applies. */
-  private humanSessionRequestSeq = 0;
-  private humanSessionAppliedSeq = 0;
   private demoConfigRetryResolve: (() => void) | null = null;
   private demoConfigAbortController: AbortController | null = null;
   private demoConfigInFlight: Promise<void> | null = null;
@@ -156,18 +126,15 @@ export class IncidentService {
   readonly activeMode = signal<IncidentMode>(IncidentExecutionMode.REPLAY);
   readonly liveDemoKey = signal<string>('');
   readonly publicLiveDemo = signal<boolean>(false);
-  readonly turnstileSiteKey = signal<string | null>(null);
-  readonly turnstileRequired = signal<boolean>(false);
-  readonly turnstileToken = signal<string | null>(null);
-  readonly turnstileResetCounter = signal<number>(0);
-  readonly turnstileVerified = signal<boolean>(false);
-  readonly humanSessionEnabled = signal<boolean>(false);
-  readonly isSimulationLockedByTurnstile = computed<boolean>(
-    () =>
-      this.turnstileRequired() &&
-      !this.turnstileVerified() &&
-      !isNonEmptyString(this.turnstileToken())
-  );
+  private readonly turnstile = new TurnstileSession();
+  private readonly demoApi = new DemoApiClient(this.turnstile, () => this.liveDemoKey());
+  readonly turnstileSiteKey = this.turnstile.siteKey;
+  readonly turnstileRequired = this.turnstile.required;
+  readonly turnstileToken = this.turnstile.token;
+  readonly turnstileResetCounter = this.turnstile.resetCounter;
+  readonly turnstileVerified = this.turnstile.verified;
+  readonly humanSessionEnabled = this.turnstile.humanSessionEnabled;
+  readonly isSimulationLockedByTurnstile = this.turnstile.isLocked;
   readonly isSimulating = signal<boolean>(false);
   readonly isResetting = signal<boolean>(false);
   readonly isSimulatingDecision = signal<boolean>(false);
@@ -211,17 +178,13 @@ export class IncidentService {
   });
 
   constructor() {
-    try {
-      const savedKey = globalThis.localStorage?.getItem(LIVE_DEMO_KEY_STORAGE_KEY);
-      if (isNonEmptyString(savedKey)) {
-        this.liveDemoKey.set(savedKey);
-      }
-      const savedMode = globalThis.localStorage?.getItem(ACTIVE_MODE_STORAGE_KEY);
-      if (savedMode === IncidentExecutionMode.LIVE && isNonEmptyString(this.liveDemoKey())) {
-        this.activeMode.set(IncidentExecutionMode.LIVE);
-      }
-    } catch {
-      // Ignore storage access errors in headless/SSR environments
+    const savedKey = browserEnv.storage.get(LIVE_DEMO_KEY_STORAGE_KEY);
+    if (isNonEmptyString(savedKey)) {
+      this.liveDemoKey.set(savedKey);
+    }
+    const savedMode = browserEnv.storage.get(ACTIVE_MODE_STORAGE_KEY);
+    if (savedMode === IncidentExecutionMode.LIVE && isNonEmptyString(this.liveDemoKey())) {
+      this.activeMode.set(IncidentExecutionMode.LIVE);
     }
   }
 
@@ -296,169 +259,17 @@ export class IncidentService {
     return this.currentIncident()?.rca?.piiGuardAudit.leakedPatternsDetected ?? 0;
   });
 
-  readonly fsmStages = computed<FsmStageItem[]>(() => {
-    const incident = this.currentIncident();
-    const currentState = this.displayedFsmState();
-    const isAwaitingAlert = this.awaitingIncidentStart() && !currentState;
+  readonly fsmStages = computed<FsmStageItem[]>(() =>
+    buildFsmStages({
+      currentState: this.displayedFsmState(),
+      transitions: this.currentIncident()?.transitions ?? [],
+      isAwaitingStart: this.awaitingIncidentStart()
+    })
+  );
 
-    const orderedIncidentStages: Array<{
-      state: IncidentState;
-      labelKey: keyof TranslationDictionary;
-      tooltipKey: keyof TranslationDictionary;
-    }> = [
-      {
-        state: IncidentState.RECEIVED,
-        labelKey: 'fsmReceivedLabel',
-        tooltipKey: 'fsmReceivedTip'
-      },
-      {
-        state: IncidentState.INVESTIGATING,
-        labelKey: 'fsmInvestigatingLabel',
-        tooltipKey: 'fsmInvestigatingTip'
-      },
-      {
-        state: IncidentState.ENRICHING,
-        labelKey: 'fsmEnrichingLabel',
-        tooltipKey: 'fsmEnrichingTip'
-      },
-      {
-        state: IncidentState.REMEDIATING,
-        labelKey: 'fsmRemediatingLabel',
-        tooltipKey: 'fsmRemediatingTip'
-      },
-      {
-        state: IncidentState.AWAITING_PR,
-        labelKey: 'fsmAwaitingPrLabel',
-        tooltipKey: 'fsmAwaitingPrTip'
-      },
-      {
-        state: IncidentState.NOTIFIED,
-        labelKey: 'fsmNotifiedLabel',
-        tooltipKey: 'fsmNotifiedTip'
-      },
-      {
-        state:
-          currentState === IncidentState.REJECTED ? IncidentState.REJECTED : IncidentState.RESOLVED,
-        labelKey: currentState === IncidentState.REJECTED ? 'fsmRejectedLabel' : 'fsmResolvedLabel',
-        tooltipKey: currentState === IncidentState.REJECTED ? 'fsmRejectedTip' : 'fsmResolvedTip'
-      }
-    ];
-
-    const awaitingAlertStage: FsmStageItem = {
-      state: FsmVirtualState.AWAITING_ALERT,
-      labelKey: 'fsmAwaitingAlertLabel',
-      tooltipKey: 'fsmAwaitingAlertTip',
-      status: currentState
-        ? FsmStageStatus.COMPLETED
-        : isAwaitingAlert
-          ? FsmStageStatus.ACTIVE
-          : FsmStageStatus.PENDING
-    };
-
-    if (!currentState) {
-      return [
-        awaitingAlertStage,
-        ...orderedIncidentStages.map((stage) => ({ ...stage, status: FsmStageStatus.PENDING }))
-      ];
-    }
-
-    if (currentState === IncidentState.FAILED) {
-      const transitions = incident?.transitions ?? [];
-      const failedTransition = [...transitions]
-        .reverse()
-        .find((t) => t.to === IncidentState.FAILED);
-      const failedFromState = failedTransition?.from ?? null;
-      const failedIdx = failedFromState
-        ? orderedIncidentStages.findIndex((stage) => stage.state === failedFromState)
-        : -1;
-
-      if (failedIdx >= 0) {
-        return [
-          awaitingAlertStage,
-          ...orderedIncidentStages.map((stage, idx) => {
-            if (idx < failedIdx) {
-              return { ...stage, status: FsmStageStatus.COMPLETED };
-            }
-            if (idx === failedIdx) {
-              return {
-                ...stage,
-                labelKey: 'fsmFailedLabel' as const,
-                status: FsmStageStatus.FAILED
-              };
-            }
-            return { ...stage, status: FsmStageStatus.PENDING };
-          })
-        ];
-      }
-
-      const visited = new Set<IncidentState>(
-        transitions.map((t) => t.to).filter((s) => s !== IncidentState.FAILED)
-      );
-      let failedMarked = false;
-      return [
-        awaitingAlertStage,
-        ...orderedIncidentStages.map((stage) => {
-          if (visited.has(stage.state)) {
-            return { ...stage, status: FsmStageStatus.COMPLETED };
-          }
-          if (!failedMarked) {
-            failedMarked = true;
-            return {
-              ...stage,
-              labelKey: 'fsmFailedLabel' as const,
-              status: FsmStageStatus.FAILED
-            };
-          }
-          return { ...stage, status: FsmStageStatus.PENDING };
-        })
-      ];
-    }
-
-    const activeIdx = orderedIncidentStages.findIndex((s) => s.state === currentState);
-    const isTerminal =
-      currentState === IncidentState.RESOLVED || currentState === IncidentState.REJECTED;
-
-    return [
-      awaitingAlertStage,
-      ...orderedIncidentStages.map((stage, idx) => {
-        if (idx < activeIdx) {
-          return { ...stage, status: FsmStageStatus.COMPLETED };
-        }
-        if (idx === activeIdx) {
-          return {
-            ...stage,
-            status:
-              currentState === IncidentState.REJECTED
-                ? FsmStageStatus.FAILED
-                : isTerminal
-                  ? FsmStageStatus.COMPLETED
-                  : FsmStageStatus.ACTIVE
-          };
-        }
-        return { ...stage, status: FsmStageStatus.PENDING };
-      })
-    ];
-  });
-
-  readonly fsmHintKey = computed<keyof TranslationDictionary>(() => {
-    const state = this.displayedFsmState();
-    if (!state) {
-      return this.awaitingIncidentStart() ? 'fsmHintAwaitingAlert' : 'fsmHintIdle';
-    }
-    if (state === IncidentState.NOTIFIED) {
-      return 'fsmHintNotified';
-    }
-    if (state === IncidentState.RESOLVED) {
-      return 'fsmHintResolved';
-    }
-    if (state === IncidentState.REJECTED) {
-      return 'fsmHintRejected';
-    }
-    if (state === IncidentState.FAILED) {
-      return 'fsmHintFailed';
-    }
-    return 'fsmHintActive';
-  });
+  readonly fsmHintKey = computed<keyof TranslationDictionary>(() =>
+    resolveFsmHintKey(this.displayedFsmState(), this.awaitingIncidentStart())
+  );
 
   /**
    * Updates the active demo execution mode (`live` or `replay`) and persists it for authorized cross-tab restoration.
@@ -466,11 +277,7 @@ export class IncidentService {
   setActiveMode(mode: IncidentMode): void {
     this.activeModeModifiedByUser = true;
     this.activeMode.set(mode);
-    try {
-      globalThis.localStorage?.setItem(ACTIVE_MODE_STORAGE_KEY, mode);
-    } catch {
-      // Ignore storage access errors
-    }
+    browserEnv.storage.set(ACTIVE_MODE_STORAGE_KEY, mode);
   }
 
   /**
@@ -478,14 +285,10 @@ export class IncidentService {
    */
   setLiveDemoKey(key: string): void {
     this.liveDemoKey.set(key);
-    try {
-      if (isNonEmptyString(key)) {
-        globalThis.localStorage?.setItem(LIVE_DEMO_KEY_STORAGE_KEY, key);
-      } else {
-        globalThis.localStorage?.removeItem(LIVE_DEMO_KEY_STORAGE_KEY);
-      }
-    } catch {
-      // Ignore storage access errors
+    if (isNonEmptyString(key)) {
+      browserEnv.storage.set(LIVE_DEMO_KEY_STORAGE_KEY, key);
+    } else {
+      browserEnv.storage.remove(LIVE_DEMO_KEY_STORAGE_KEY);
     }
   }
 
@@ -577,11 +380,7 @@ export class IncidentService {
   }
 
   private enqueueVisualState(state: IncidentState): void {
-    if (
-      state === IncidentState.RESOLVED ||
-      state === IncidentState.REJECTED ||
-      state === IncidentState.FAILED
-    ) {
+    if (incidentStateMeta(state).isTerminal) {
       this.clearVisualStateQueue();
       return;
     }
@@ -614,90 +413,10 @@ export class IncidentService {
    * Opens an SSE subscription to stream real-time incident lifecycle updates.
    */
   connectSse(baseUrl = ''): void {
-    if (this.eventSource) {
+    if (this.eventStream.isActive) {
       this.disconnectSse();
     }
-
-    try {
-      const es = new EventSource(`${baseUrl}/api/events`);
-      this.eventSource = es;
-      this.attachSseLifecycle(es, baseUrl);
-      this.registerSseEventHandlers(es, baseUrl);
-    } catch {
-      this.sseConnected.set(false);
-    }
-  }
-
-  private attachSseLifecycle(es: EventSource, baseUrl: string): void {
-    es.onopen = (): void => {
-      this.sseConnected.set(true);
-    };
-
-    es.onerror = (): void => {
-      this.sseConnected.set(false);
-      if (es.readyState === EventSource.CLOSED && !this.sseReconnectTimer) {
-        this.sseReconnectTimer = setTimeout(() => {
-          this.sseReconnectTimer = null;
-          this.connectSse(baseUrl);
-        }, 3000);
-      }
-    };
-
-    es.addEventListener(IncidentEventType.HEARTBEAT, (_evt: MessageEvent) => {
-      this.sseConnected.set(true);
-    });
-  }
-
-  private registerSseEventHandlers(es: EventSource, baseUrl: string): void {
-    this.registerIncidentListener<IncidentCreatedEvent>(es, IncidentEventType.CREATED, (payload) =>
-      this.handleCreatedEvent(payload)
-    );
-    this.registerIncidentListener<IncidentTransitionEvent>(
-      es,
-      IncidentEventType.TRANSITION,
-      (payload) => this.handleTransitionEvent(payload, baseUrl)
-    );
-    this.registerIncidentListener<IncidentRcaEvent>(es, IncidentEventType.RCA, (payload) =>
-      this.handleRcaEvent(payload, baseUrl)
-    );
-    this.registerIncidentListener<IncidentFinopsEvent>(es, IncidentEventType.FINOPS, (payload) =>
-      this.handleFinopsEvent(payload, baseUrl)
-    );
-    this.registerIncidentListener<IncidentDocsEvent>(es, IncidentEventType.DOCS, (payload) =>
-      this.handleDocsEvent(payload, baseUrl)
-    );
-    this.registerIncidentListener<IncidentRemediationEvent>(
-      es,
-      IncidentEventType.REMEDIATION,
-      (payload) => this.handleRemediationEvent(payload, baseUrl)
-    );
-    this.registerIncidentListener<IncidentNotifiedEvent>(
-      es,
-      IncidentEventType.NOTIFIED,
-      (payload) => this.handleNotifiedEvent(payload, baseUrl)
-    );
-    this.registerIncidentListener<IncidentDecisionEvent>(
-      es,
-      IncidentEventType.DECISION,
-      (payload) => this.handleDecisionEvent(payload, baseUrl)
-    );
-    this.registerIncidentListener<IncidentLlmFailedEvent>(
-      es,
-      IncidentEventType.LLM_FAILED,
-      (payload) => {
-        const parsed = IncidentLlmFailedEventSchema.safeParse(payload);
-        if (parsed.success) {
-          this.handleLlmFailedEvent(parsed.data);
-        }
-      }
-    );
-    es.addEventListener(IncidentEventType.ALERT_SUPPRESSED, (evt: MessageEvent) => {
-      const parsed = AlertSuppressedEventSchema.safeParse(safeJsonParse<unknown>(evt.data));
-      if (!parsed.success || !isNonEmptyString(parsed.data.incidentId)) {
-        return;
-      }
-      this.handleAlertSuppressedEvent(parsed.data);
-    });
+    this.eventStream.connect(baseUrl);
   }
 
   private handleLlmFailedEvent(payload: IncidentLlmFailedEvent): void {
@@ -730,20 +449,6 @@ export class IncidentService {
     for (const listener of this.alertSuppressedListeners) {
       listener(payload);
     }
-  }
-
-  private registerIncidentListener<T extends { incidentId: string }>(
-    es: EventSource,
-    eventType: string,
-    handler: (payload: T) => void
-  ): void {
-    es.addEventListener(eventType, (evt: MessageEvent) => {
-      const payload = safeJsonParse<T>(evt.data);
-      if (!payload || this.dismissedIncidentIds.has(payload.incidentId)) {
-        return;
-      }
-      handler(payload);
-    });
   }
 
   private patchCurrentIncident(
@@ -802,7 +507,7 @@ export class IncidentService {
     // A terminal transition of another incident (e.g. a demo reset closing stale ones) must not pull the view away
     // ...unless that incident is still being hydrated: the pending fetch would be discarded and the view left stale
     const hydrateIfMissing =
-      !TERMINAL_INCIDENT_STATES.has(payload.to) ||
+      !incidentStateMeta(payload.to).isTerminal ||
       this.pendingHydrations.has(payload.incidentId) ||
       this.failedHydrations.has(payload.incidentId);
     const applied = this.patchCurrentIncident(
@@ -871,7 +576,10 @@ export class IncidentService {
   }
 
   private handleDecisionEvent(payload: IncidentDecisionEvent, baseUrl: string): void {
-    this.clearVisualStateQueue();
+    // The staged display belongs to the selected incident: a decision on another one must not discard it
+    if (this.currentIncident()?.id === payload.incidentId) {
+      this.clearVisualStateQueue();
+    }
     this.patchCurrentIncident(payload.incidentId, baseUrl, false, (curr) => ({
       ...curr,
       decision: payload.action,
@@ -887,14 +595,7 @@ export class IncidentService {
   disconnectSse(): void {
     this.stopLiveWaitTimer();
     this.clearVisualStateQueue();
-    if (this.sseReconnectTimer) {
-      clearTimeout(this.sseReconnectTimer);
-      this.sseReconnectTimer = null;
-    }
-    if (this.eventSource) {
-      this.eventSource.close();
-      this.eventSource = null;
-    }
+    this.eventStream.disconnect();
     this.sseConnected.set(false);
   }
 
@@ -977,6 +678,10 @@ export class IncidentService {
           currentGeneration === generationAtStart
         ) {
           this.failedHydrations.delete(id);
+          // Staging belongs to the incident it was built for; a refresh of the same incident keeps it
+          if (this.currentIncident()?.id !== id) {
+            this.clearVisualStateQueue();
+          }
           this.currentIncident.set(detail);
           return true;
         }
@@ -1081,13 +786,7 @@ export class IncidentService {
   }
 
   private hasSavedReplayMode(): boolean {
-    try {
-      return (
-        globalThis.localStorage?.getItem(ACTIVE_MODE_STORAGE_KEY) === IncidentExecutionMode.REPLAY
-      );
-    } catch {
-      return false;
-    }
+    return browserEnv.storage.get(ACTIVE_MODE_STORAGE_KEY) === IncidentExecutionMode.REPLAY;
   }
 
   private cancelPendingDemoConfigRetry(): void {
@@ -1157,7 +856,7 @@ export class IncidentService {
         const timeoutId =
           attemptTimeoutMs > 0 ? setTimeout(() => controller.abort(), attemptTimeoutMs) : null;
         const requestStartedAt = Date.now();
-        const sessionSeq = ++this.humanSessionRequestSeq;
+        const sessionSeq = this.turnstile.beginObservation();
         try {
           const res = await fetch(`${baseUrl}/api/demo/config`, {
             signal: controller.signal
@@ -1183,37 +882,10 @@ export class IncidentService {
             this.requireDemoKey.set(requireDemoKey);
             const isPublicLive = !requireDemoKey;
             this.publicLiveDemo.set(isPublicLive);
-            this.turnstileSiteKey.set(
-              isNonEmptyString(config.turnstileSiteKey) ? config.turnstileSiteKey : null
-            );
-            this.turnstileRequired.set(config.turnstileRequired === true);
-            this.humanSessionEnabled.set(config.humanSessionEnabled === true);
-            // A stale snapshot (a newer request already reported the session) leaves the state untouched
-            if (this.claimHumanSessionObservation(sessionSeq)) {
-              if (
-                config.humanSessionEnabled === true &&
-                typeof config.humanSessionExpiresIn === 'number' &&
-                config.humanSessionExpiresIn > 0
-              ) {
-                this.markHumanSessionActive(
-                  config.humanSessionExpiresIn,
-                  Date.now() - requestStartedAt
-                );
-              } else {
-                this.clearHumanSessionExpiryTimer();
-                this.turnstileVerified.set(
-                  config.humanSessionEnabled === true && config.humanVerified === true
-                );
-              }
-            }
+            this.turnstile.applyDemoConfig(config, sessionSeq, requestStartedAt);
             if (isPublicLive && !this.activeModeModifiedByUser) {
-              try {
-                const savedMode = globalThis.localStorage?.getItem(ACTIVE_MODE_STORAGE_KEY);
-                if (savedMode === IncidentExecutionMode.LIVE) {
-                  this.activeMode.set(IncidentExecutionMode.LIVE);
-                }
-              } catch {
-                // Ignore storage access errors
+              if (browserEnv.storage.get(ACTIVE_MODE_STORAGE_KEY) === IncidentExecutionMode.LIVE) {
+                this.activeMode.set(IncidentExecutionMode.LIVE);
               }
             }
             this.syncLiveModeWithActiveTraffic();
@@ -1253,164 +925,7 @@ export class IncidentService {
    * Updates the active Cloudflare Turnstile verification token.
    */
   setTurnstileToken(token: string | null): void {
-    this.turnstileToken.set(isNonEmptyString(token) ? token.trim() : null);
-  }
-
-  private reserveTurnstileToken(): string | null {
-    const token = this.turnstileToken();
-    if (!isNonEmptyString(token)) {
-      return null;
-    }
-    const trimmed = token.trim();
-    if (this.turnstileRequired()) {
-      this.turnstileToken.set(null);
-    }
-    return trimmed;
-  }
-
-  /**
-   * Marks the server-side human-verification session as active and re-arms the challenge shortly before
-   * it expires, so the next demo action does not fail with a `TURNSTILE_REQUIRED` rejection. The server
-   * lifetime is measured when the request is processed, so the elapsed request time is discounted; a
-   * lifetime already consumed in transit never marks the session as verified.
-   */
-  private markHumanSessionActive(expiresInSeconds: number, elapsedMs: number): void {
-    this.clearHumanSessionExpiryTimer();
-    const remainingMs = expiresInSeconds * 1000 - Math.max(0, elapsedMs);
-    if (remainingMs <= 0) {
-      this.turnstileVerified.set(false);
-      return;
-    }
-    this.turnstileVerified.set(true);
-    const delayMs = Math.min(
-      MAX_TIMER_DELAY_MS,
-      Math.max(0, remainingMs - HUMAN_SESSION_EXPIRY_MARGIN_SECONDS * 1000)
-    );
-    this.humanSessionExpiryTimer = setTimeout(() => {
-      this.humanSessionExpiryTimer = null;
-      this.turnstileVerified.set(false);
-    }, delayMs);
-  }
-
-  private clearHumanSessionExpiryTimer(): void {
-    if (this.humanSessionExpiryTimer) {
-      clearTimeout(this.humanSessionExpiryTimer);
-      this.humanSessionExpiryTimer = null;
-    }
-  }
-
-  /**
-   * Claims the right to update the human-session state for the request started with `seq`: a response
-   * that arrives after a newer request already reported the session (e.g. a renewal) is stale and ignored.
-   */
-  private claimHumanSessionObservation(seq: number): boolean {
-    if (seq <= this.humanSessionAppliedSeq) {
-      return false;
-    }
-    this.humanSessionAppliedSeq = seq;
-    return true;
-  }
-
-  /**
-   * Fetches a demo mutation endpoint and tracks the server-side human-verification session: the
-   * `X-Human-Session-Expires-In` header means the signed session cookie is active (even when the action
-   * itself is rejected, e.g. cooldown), while an expired/missing Turnstile session re-arms the challenge.
-   */
-  private async demoFetch(url: string, init: RequestInit): Promise<Response> {
-    const requestStartedAt = Date.now();
-    const sessionSeq = ++this.humanSessionRequestSeq;
-    const res = await fetch(url, init);
-    if (!this.turnstileRequired()) {
-      return res;
-    }
-    const expiresIn = Number(res.headers?.get(HUMAN_SESSION_EXPIRES_IN_HEADER) ?? Number.NaN);
-    if (this.humanSessionEnabled() && Number.isFinite(expiresIn)) {
-      // A non-positive (or consumed in transit) lifetime clears verification
-      if (this.claimHumanSessionObservation(sessionSeq)) {
-        this.markHumanSessionActive(expiresIn, Date.now() - requestStartedAt);
-      }
-    } else if (res.status === HTTP_STATUS.FORBIDDEN) {
-      // A success without the session header never marks verification: the server only omits it when
-      // no signed session exists, so the challenge stays armed for the next action
-      try {
-        const body = (await res.clone().json()) as { code?: unknown };
-        if (
-          isNonEmptyString(body?.code) &&
-          body.code.startsWith(DashboardApiErrorCode.TURNSTILE_PREFIX) &&
-          this.claimHumanSessionObservation(sessionSeq)
-        ) {
-          this.clearHumanSessionExpiryTimer();
-          this.turnstileVerified.set(false);
-        }
-      } catch {
-        // Non-JSON 403 bodies leave the verification state untouched
-      }
-    }
-    return res;
-  }
-
-  private resetTurnstileAfterRequest(reservedToken: string | null): void {
-    if (!this.turnstileRequired() || this.turnstileVerified() || !isNonEmptyString(reservedToken)) {
-      return;
-    }
-    const currentToken = this.turnstileToken();
-    if (currentToken === reservedToken) {
-      this.turnstileToken.set(null);
-    }
-    if (!isNonEmptyString(currentToken) || currentToken === reservedToken) {
-      this.turnstileResetCounter.update((c) => c + 1);
-    }
-  }
-
-  private buildDemoHeaders(
-    includeJsonContentType = false,
-    turnstileToken: string | null = this.turnstileToken()
-  ): Record<string, string> {
-    const headers: Record<string, string> = {};
-    if (includeJsonContentType) {
-      headers[HTTP_HEADERS.CONTENT_TYPE] = CONTENT_TYPE.JSON;
-    }
-    const key = this.liveDemoKey();
-    if (isNonEmptyString(key)) {
-      headers[HTTP_HEADERS.LIVE_DEMO_KEY] = key.trim();
-    }
-    if (isNonEmptyString(turnstileToken)) {
-      headers[HTTP_HEADERS.CF_TURNSTILE_RESPONSE] = turnstileToken.trim();
-    }
-    return headers;
-  }
-
-  private async readErrorPayload(
-    res: Response
-  ): Promise<{ error: string; errorCode?: string; retryAfterSeconds?: number }> {
-    try {
-      const body = (await res.json()) as {
-        error?: unknown;
-        code?: unknown;
-        retryAfterSeconds?: unknown;
-      };
-      const errorCode = isNonEmptyString(body?.code) ? body.code : undefined;
-      const retryAfterSeconds = isNumber(body?.retryAfterSeconds)
-        ? body.retryAfterSeconds
-        : undefined;
-      if (isNonEmptyString(body?.error)) {
-        return {
-          error: body.error,
-          ...(errorCode !== undefined ? { errorCode } : {}),
-          ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {})
-        };
-      }
-      if (retryAfterSeconds !== undefined || errorCode !== undefined) {
-        return {
-          error: `HTTP ${res.status}`,
-          ...(errorCode !== undefined ? { errorCode } : {}),
-          ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {})
-        };
-      }
-    } catch {
-      // Ignore non-JSON error payloads
-    }
-    return { error: `HTTP ${res.status}` };
+    this.turnstile.setToken(token);
   }
 
   /**
@@ -1483,12 +998,7 @@ export class IncidentService {
       }
 
       const curr = this.currentIncident();
-      if (
-        curr &&
-        curr.state !== IncidentState.RESOLVED &&
-        curr.state !== IncidentState.REJECTED &&
-        curr.state !== IncidentState.FAILED
-      ) {
+      if (curr && !incidentStateMeta(curr.state).isTerminal) {
         await this.fetchIncident(curr.id, baseUrl);
       }
     } finally {
@@ -1512,30 +1022,13 @@ export class IncidentService {
    */
   async toggleHealthyTraffic(enable: boolean, baseUrl = ''): Promise<DemoActionResult> {
     this.isTogglingTraffic.set(true);
-    const reservedToken = this.reserveTurnstileToken();
     try {
-      const res = await this.demoFetch(`${baseUrl}/api/demo/healthy-traffic`, {
-        method: 'POST',
-        headers: this.buildDemoHeaders(true, reservedToken),
-        body: JSON.stringify({ enable })
+      return await this.demoApi.execute(`${baseUrl}/api/demo/healthy-traffic`, {
+        body: { enable },
+        onRejected: () => this.fetchTargetStatus(baseUrl),
+        onAccepted: () => this.fetchTargetStatus(baseUrl)
       });
-
-      if (!res.ok) {
-        await this.fetchTargetStatus(baseUrl);
-        const errPayload = await this.readErrorPayload(res);
-        return {
-          ok: false,
-          status: res.status,
-          ...errPayload
-        };
-      }
-
-      await this.fetchTargetStatus(baseUrl);
-      return { ok: true, status: res.status };
-    } catch (err) {
-      return { ok: false, error: toErrorMessage(err) };
     } finally {
-      this.resetTurnstileAfterRequest(reservedToken);
       this.isTogglingTraffic.set(false);
     }
   }
@@ -1545,53 +1038,37 @@ export class IncidentService {
    */
   async triggerChaos(baseUrl = ''): Promise<DemoActionResult> {
     this.isSimulating.set(true);
-    const reservedToken = this.reserveTurnstileToken();
-
     try {
       const mode = this.activeMode();
       const previousIncident = this.currentIncident();
-      const res = await this.demoFetch(`${baseUrl}/api/demo/chaos`, {
-        method: 'POST',
-        headers: this.buildDemoHeaders(true, reservedToken),
-        body: JSON.stringify({ mode })
+      return await this.demoApi.execute(`${baseUrl}/api/demo/chaos`, {
+        body: { mode },
+        onRejected: () => this.fetchTargetStatus(baseUrl),
+        onAccepted: async () => {
+          if (previousIncident) {
+            this.dismissedIncidentIds.add(previousIncident.id);
+          }
+          // A detail fetch still pending (e.g. at startup) must not re-select its incident while the new one is awaited
+          this.activeIncidentFetchToken++;
+          this.selectionResetSeq++;
+          this.pendingHydrations.clear();
+          this.failedHydrations.clear();
+
+          this.clearVisualStateQueue();
+          this.chaosTriggeredAtMs = Date.now();
+          this.currentIncident.set(null);
+          this.awaitingIncidentStart.set(true);
+
+          if (mode === IncidentExecutionMode.LIVE) {
+            this.startLiveWaitTimer();
+          } else {
+            this.stopLiveWaitTimer();
+          }
+
+          await this.fetchTargetStatus(baseUrl);
+        }
       });
-
-      if (!res.ok) {
-        await this.fetchTargetStatus(baseUrl);
-        const errPayload = await this.readErrorPayload(res);
-        return {
-          ok: false,
-          status: res.status,
-          ...errPayload
-        };
-      }
-
-      if (previousIncident) {
-        this.dismissedIncidentIds.add(previousIncident.id);
-      }
-      // A detail fetch still pending (e.g. at startup) must not re-select its incident while the new one is awaited
-      this.activeIncidentFetchToken++;
-      this.selectionResetSeq++;
-      this.pendingHydrations.clear();
-      this.failedHydrations.clear();
-
-      this.clearVisualStateQueue();
-      this.chaosTriggeredAtMs = Date.now();
-      this.currentIncident.set(null);
-      this.awaitingIncidentStart.set(true);
-
-      if (mode === IncidentExecutionMode.LIVE) {
-        this.startLiveWaitTimer();
-      } else {
-        this.stopLiveWaitTimer();
-      }
-
-      await this.fetchTargetStatus(baseUrl);
-      return { ok: true, status: res.status };
-    } catch (err) {
-      return { ok: false, error: toErrorMessage(err) };
     } finally {
-      this.resetTurnstileAfterRequest(reservedToken);
       this.isSimulating.set(false);
     }
   }
@@ -1601,50 +1078,36 @@ export class IncidentService {
    */
   async resetChaos(baseUrl = '', clearIncident = false): Promise<DemoActionResult> {
     this.isResetting.set(true);
-    const reservedToken = this.reserveTurnstileToken();
     try {
-      const res = await this.demoFetch(`${baseUrl}/api/demo/reset`, {
-        method: 'POST',
-        headers: this.buildDemoHeaders(false, reservedToken)
+      return await this.demoApi.execute(`${baseUrl}/api/demo/reset`, {
+        onRejected: () => this.fetchTargetStatus(baseUrl),
+        onAccepted: async () => {
+          if (clearIncident) {
+            this.syncFallbackGeneration++;
+            this.activeIncidentFetchToken++;
+            this.selectionResetSeq++;
+            // An abandoned fetch must not be revived by a later terminal transition and re-select its incident
+            this.pendingHydrations.clear();
+            this.failedHydrations.clear();
+            const current = this.currentIncident();
+            if (current) {
+              this.dismissedIncidentIds.add(current.id);
+            }
+            this.awaitingIncidentStart.set(false);
+            this.stopLiveWaitTimer();
+            this.clearVisualStateQueue();
+            this.currentIncident.set(null);
+          } else {
+            const current = this.currentIncident();
+            if (current) {
+              await this.fetchIncident(current.id, baseUrl);
+            }
+          }
+
+          await this.fetchTargetStatus(baseUrl);
+        }
       });
-      if (!res.ok) {
-        await this.fetchTargetStatus(baseUrl);
-        const errPayload = await this.readErrorPayload(res);
-        return {
-          ok: false,
-          status: res.status,
-          ...errPayload
-        };
-      }
-
-      if (clearIncident) {
-        this.syncFallbackGeneration++;
-        this.activeIncidentFetchToken++;
-        this.selectionResetSeq++;
-        // An abandoned fetch must not be revived by a later terminal transition and re-select its incident
-        this.pendingHydrations.clear();
-        this.failedHydrations.clear();
-        const current = this.currentIncident();
-        if (current) {
-          this.dismissedIncidentIds.add(current.id);
-        }
-        this.awaitingIncidentStart.set(false);
-        this.stopLiveWaitTimer();
-        this.clearVisualStateQueue();
-        this.currentIncident.set(null);
-      } else {
-        const current = this.currentIncident();
-        if (current) {
-          await this.fetchIncident(current.id, baseUrl);
-        }
-      }
-
-      await this.fetchTargetStatus(baseUrl);
-      return { ok: true, status: res.status };
-    } catch (err) {
-      return { ok: false, error: toErrorMessage(err) };
     } finally {
-      this.resetTurnstileAfterRequest(reservedToken);
       this.isResetting.set(false);
     }
   }
@@ -1680,51 +1143,36 @@ export class IncidentService {
       return { ok: false, error: 'No active incident selected' };
     }
 
-    const reservedToken = this.reserveTurnstileToken();
     const payload: SimulateDecisionPayload = {
       incidentId: incident.id,
       action
     };
 
-    try {
+    return this.demoApi.execute(`${baseUrl}/api/demo/simulate-decision`, {
+      body: payload,
       // Bounded so a silent server cannot leave the approve button disabled; the decision may still have applied
-      const res = await this.demoFetch(`${baseUrl}/api/demo/simulate-decision`, {
-        signal: AbortSignal.timeout(SIMULATE_DECISION_TIMEOUT_MS),
-        method: 'POST',
-        headers: this.buildDemoHeaders(true, reservedToken),
-        body: JSON.stringify(payload)
-      });
-
-      if (res.ok) {
+      signal: AbortSignal.timeout(SIMULATE_DECISION_TIMEOUT_MS),
+      onAccepted: async () => {
         this.bumpIncidentGeneration(payload.incidentId);
-        this.clearVisualStateQueue();
-        this.currentIncident.update((curr) => {
-          if (!curr) {
-            return null;
-          }
-          return {
-            ...curr,
-            decision: action,
-            decisionSource: DecisionSource.DEMO_SIMULATION,
-            state:
-              action === DecisionAction.APPROVE ? IncidentState.RESOLVED : IncidentState.REJECTED
-          };
-        });
+        // The decision applied to the incident that was sent: if another one was selected meanwhile, leave it alone
+        if (this.currentIncident()?.id === payload.incidentId) {
+          this.clearVisualStateQueue();
+          this.currentIncident.update((curr) => {
+            if (!curr || curr.id !== payload.incidentId) {
+              return curr;
+            }
+            return {
+              ...curr,
+              decision: action,
+              decisionSource: DecisionSource.DEMO_SIMULATION,
+              state:
+                action === DecisionAction.APPROVE ? IncidentState.RESOLVED : IncidentState.REJECTED
+            };
+          });
+        }
         await this.fetchTargetStatus(baseUrl);
-        return { ok: true, status: res.status };
       }
-
-      const errPayload = await this.readErrorPayload(res);
-      return {
-        ok: false,
-        status: res.status,
-        ...errPayload
-      };
-    } catch (err) {
-      return { ok: false, error: toErrorMessage(err) };
-    } finally {
-      this.resetTurnstileAfterRequest(reservedToken);
-    }
+    });
   }
 
   /**
@@ -1735,28 +1183,9 @@ export class IncidentService {
     payload: DecisionPayload,
     baseUrl = ''
   ): Promise<boolean> {
-    try {
-      const res = await fetch(
-        `${baseUrl}/api/incidents/${encodeURIComponent(incidentId)}/decision`,
-        {
-          method: 'POST',
-          headers: { [HTTP_HEADERS.CONTENT_TYPE]: CONTENT_TYPE.JSON },
-          body: JSON.stringify(payload)
-        }
-      );
-
-      this.decisionStatusCode.set(res.status);
-      if (res.ok) {
-        this.decisionError.set(null);
-        return true;
-      }
-      const data = (await res.json().catch(() => null)) as { error?: string } | null;
-      this.decisionError.set(data?.error ?? null);
-      return false;
-    } catch (err) {
-      this.decisionStatusCode.set(null);
-      this.decisionError.set(toErrorMessage(err));
-      return false;
-    }
+    const result = await submitSignedDecision(incidentId, payload, baseUrl);
+    this.decisionStatusCode.set(result.status);
+    this.decisionError.set(result.error);
+    return result.ok;
   }
 }

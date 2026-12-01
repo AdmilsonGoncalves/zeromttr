@@ -64,21 +64,50 @@
     </div>
 
     @if (demoModeEnabledSignal()) {
-      <p-button
-        [label]="i18n.t('simulateDecisionBtn')"
-        severity="warn"
-        size="small"
-        [disabled]="simulationLockedByTurnstileSignal() || isSimulatingDecisionSignal()"
-        [loading]="isSimulatingDecisionSignal()"
-        [pTooltip]="
-          simulationLockedByTurnstileSignal()
-            ? i18n.t('tooltipTurnstilePending')
-            : i18n.t('tooltipSimulateDecision')
-        "
-        tooltipPosition="left"
-        styleClass="shrink-0 w-full text-xs font-semibold py-1.5"
-        (onClick)="simulateDecision.emit()"
-      />
+      @if (isDecisionOpenSignal()) {
+        <div
+          class="flex gap-2 shrink-0"
+          role="group"
+          data-decision-actions
+          [attr.aria-label]="i18n.t('decisionMenuBtn')"
+        >
+          <p-button
+            [label]="i18n.t('simulateDecisionBtn')"
+            icon="pi pi-check"
+            severity="success"
+            size="small"
+            styleClass="flex-1 w-full text-xs font-semibold py-1.5"
+            class="flex-1"
+            (onClick)="chooseDecision('approve')"
+          />
+          <p-button
+            [label]="i18n.t('simulateRejectionBtn')"
+            icon="pi pi-times"
+            severity="danger"
+            size="small"
+            styleClass="flex-1 w-full text-xs font-semibold py-1.5"
+            class="flex-1"
+            (onClick)="chooseDecision('reject')"
+          />
+        </div>
+      } @else {
+        <p-button
+          data-decision-trigger
+          [label]="i18n.t('decisionMenuBtn')"
+          severity="warn"
+          size="small"
+          [disabled]="simulationLockedByTurnstileSignal() || isSimulatingDecisionSignal()"
+          [loading]="isSimulatingDecisionSignal()"
+          [pTooltip]="
+            simulationLockedByTurnstileSignal()
+              ? i18n.t('tooltipTurnstilePending')
+              : i18n.t('tooltipSimulateDecision')
+          "
+          tooltipPosition="left"
+          styleClass="shrink-0 w-full text-xs font-semibold py-1.5"
+          (onClick)="openDecision()"
+        />
+      }
     }
   } @else if (displayedFsmStateSignal() === incidentState.RESOLVED) {
     <div

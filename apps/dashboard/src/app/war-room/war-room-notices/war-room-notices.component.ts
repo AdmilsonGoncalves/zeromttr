@@ -17,37 +17,8 @@ import {
 import { isNonEmptyString } from '@zeromttr/utils';
 import { Button } from 'primeng/button';
 import { I18nService } from '../../core/i18n/i18n.service.js';
-
-interface TurnstileApi {
-  render: (
-    container: HTMLElement,
-    options: {
-      sitekey: string;
-      theme?: 'light' | 'dark' | 'auto';
-      size?: 'normal' | 'compact' | 'flexible';
-      appearance?: 'always' | 'execute' | 'interaction-only';
-      'before-interactive-callback'?: () => void;
-      'after-interactive-callback'?: () => void;
-      callback?: (token: string) => void;
-      'expired-callback'?: () => void;
-      'error-callback'?: () => void;
-    }
-  ) => string;
-  reset: (widgetId?: string) => void;
-  remove: (widgetId: string) => void;
-}
-
-declare global {
-  interface Window {
-    turnstile?: TurnstileApi;
-  }
-}
-
-const TURNSTILE_SCRIPT_ID = 'cf-turnstile-api-script';
-const TURNSTILE_SCRIPT_SRC =
-  'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])';
+import { ModalFocusTrap } from '../../core/modal-focus-trap.js';
+import { TurnstileWidgetController } from '../../core/turnstile-widget.js';
 
 /**
  * Operational notices bar rendering the Cloudflare Turnstile verification gate outside the pure header.
@@ -82,15 +53,19 @@ export class WarRoomNoticesComponent implements OnDestroy {
   private readonly turnstileHostSignal = signal<HTMLElement | null>(null);
   private readonly turnstileDialogSignal = signal<HTMLElement | null>(null);
   private readonly turnstileNoticeSignal = signal<HTMLElement | null>(null);
-  private focusBeforeModal: HTMLElement | null = null;
-  private focusRestorePending = false;
-  private turnstileWidgetId: string | null = null;
-  private currentWidgetSize: 'compact' | 'normal' | null = null;
   private lastResetTrigger = 0;
-  private isDestroyed = false;
-  private readonly onWindowResize = (): void => {
-    this.syncTurnstileWidgetSize();
-  };
+  private readonly focusTrap = new ModalFocusTrap();
+  private readonly turnstileWidget = new TurnstileWidgetController(
+    {
+      onToken: (token) => this.turnstileTokenChange.emit(token),
+      onNeedsInteraction: (needsInteraction) =>
+        this.turnstileNeedsInteractionSignal.set(needsInteraction),
+      onChallengeError: (failed) => this.turnstileChallengeErrorSignal.set(failed),
+      onLoadError: (failed) => this.turnstileLoadErrorSignal.set(failed)
+    },
+    () => this.turnstileHostSignal(),
+    () => this.turnstileSiteKeySignal()
+  );
 
   @ViewChild('turnstileContainer')
   set turnstileContainer(ref: ElementRef<HTMLElement> | undefined) {
@@ -129,11 +104,11 @@ export class WarRoomNoticesComponent implements OnDestroy {
       const siteKey = this.turnstileSiteKeySignal();
       const host = this.turnstileHostSignal();
       if (!host) {
-        this.unmountTurnstileWidget();
+        this.turnstileWidget.unmount();
         return;
       }
-      if (isNonEmptyString(siteKey) && !this.turnstileWidgetId) {
-        this.mountTurnstileWidget(host, siteKey);
+      if (isNonEmptyString(siteKey) && !this.turnstileWidget.isMounted) {
+        this.turnstileWidget.mount(host, siteKey);
       }
     });
 
@@ -141,9 +116,7 @@ export class WarRoomNoticesComponent implements OnDestroy {
       const trigger = this.turnstileResetTriggerSignal();
       if (trigger > this.lastResetTrigger) {
         this.lastResetTrigger = trigger;
-        if (this.turnstileWidgetId && globalThis.window?.turnstile) {
-          globalThis.window.turnstile.reset(this.turnstileWidgetId);
-        }
+        this.turnstileWidget.reset();
       }
     });
 
@@ -158,32 +131,8 @@ export class WarRoomNoticesComponent implements OnDestroy {
     // (falling back to the compact notice's reopen button when the captured element is gone or was <body>)
     afterRenderEffect(() => {
       const dialog = this.turnstileModalOpenSignal() ? this.turnstileDialogSignal() : null;
-      const notice = this.turnstileNoticeSignal();
-      if (dialog) {
-        if (!dialog.contains(globalThis.document?.activeElement ?? null)) {
-          const active = globalThis.document?.activeElement;
-          this.focusBeforeModal = active instanceof HTMLElement ? active : null;
-          this.focusRestorePending = true;
-          dialog.focus();
-        }
-        return;
-      }
-      if (!this.focusRestorePending) {
-        return;
-      }
-      const previous = this.focusBeforeModal;
-      this.focusRestorePending = false;
-      this.focusBeforeModal = null;
-      if (previous?.isConnected && previous !== globalThis.document?.body) {
-        previous.focus();
-        return;
-      }
-      notice?.querySelector<HTMLElement>('button')?.focus();
+      this.focusTrap.syncFocus(dialog, this.turnstileNoticeSignal());
     });
-
-    if (typeof globalThis.window?.addEventListener === 'function') {
-      globalThis.window.addEventListener('resize', this.onWindowResize);
-    }
   }
 
   /**
@@ -208,30 +157,7 @@ export class WarRoomNoticesComponent implements OnDestroy {
     if (!dialog || !this.turnstileModalOpenSignal()) {
       return;
     }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      this.dismissTurnstileModal();
-      return;
-    }
-    if (event.key !== 'Tab') {
-      return;
-    }
-    const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (!first || !last) {
-      // Nothing focusable is visible to the light DOM (e.g. the Turnstile iframe lives in a shadow root):
-      // let the browser move focus and rely on the `document:focusin` guard to pull escapes back
-      return;
-    }
-    const active = globalThis.document?.activeElement ?? null;
-    if (event.shiftKey && (active === first || active === dialog)) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && active === last) {
-      event.preventDefault();
-      first.focus();
-    }
+    this.focusTrap.handleKeydown(event, dialog, () => this.dismissTurnstileModal());
   }
 
   /**
@@ -243,52 +169,12 @@ export class WarRoomNoticesComponent implements OnDestroy {
     if (!dialog || !this.turnstileModalOpenSignal()) {
       return;
     }
-    const target = event.target;
-    if (target instanceof Node && !dialog.contains(target)) {
-      dialog.focus();
-    }
+    this.focusTrap.pullFocusBack(event, dialog);
   }
 
   ngOnDestroy(): void {
-    this.isDestroyed = true;
-    if (typeof globalThis.window?.removeEventListener === 'function') {
-      globalThis.window.removeEventListener('resize', this.onWindowResize);
-    }
-    this.unmountTurnstileWidget();
+    this.turnstileWidget.destroy();
     this.turnstileTokenChange.emit(null);
-  }
-
-  private resolveTurnstileSize(): 'compact' | 'normal' {
-    const viewportWidth = globalThis.window?.innerWidth ?? 1024;
-    return viewportWidth < 400 ? 'compact' : 'normal';
-  }
-
-  private unmountTurnstileWidget(): void {
-    if (this.turnstileWidgetId && globalThis.window?.turnstile) {
-      globalThis.window.turnstile.remove(this.turnstileWidgetId);
-    }
-    this.turnstileWidgetId = null;
-    this.currentWidgetSize = null;
-    this.turnstileNeedsInteractionSignal.set(false);
-    this.turnstileChallengeErrorSignal.set(false);
-  }
-
-  private syncTurnstileWidgetSize(): void {
-    if (this.isDestroyed || !this.turnstileWidgetId || !globalThis.window?.turnstile) {
-      return;
-    }
-    const nextSize = this.resolveTurnstileSize();
-    if (nextSize === this.currentWidgetSize) {
-      return;
-    }
-    const host = this.turnstileHostSignal();
-    const siteKey = this.turnstileSiteKeySignal();
-    if (!host || !isNonEmptyString(siteKey)) {
-      return;
-    }
-    this.unmountTurnstileWidget();
-    this.turnstileTokenChange.emit(null);
-    this.mountTurnstileWidget(host, siteKey);
   }
 
   /**
@@ -301,7 +187,7 @@ export class WarRoomNoticesComponent implements OnDestroy {
       return;
     }
     this.turnstileLoadErrorSignal.set(false);
-    this.mountTurnstileWidget(host, siteKey);
+    this.turnstileWidget.mount(host, siteKey);
   }
 
   /**
@@ -309,82 +195,6 @@ export class WarRoomNoticesComponent implements OnDestroy {
    */
   retryTurnstileChallenge(): void {
     this.turnstileChallengeErrorSignal.set(false);
-    if (this.turnstileWidgetId && globalThis.window?.turnstile) {
-      globalThis.window.turnstile.reset(this.turnstileWidgetId);
-    }
-  }
-
-  private mountTurnstileWidget(host: HTMLElement, siteKey: string): void {
-    const renderWidget = (): void => {
-      if (this.isDestroyed || !globalThis.window?.turnstile || this.turnstileWidgetId) {
-        return;
-      }
-      // A pending script-load callback must not render into a host that was detached meanwhile
-      if (this.turnstileHostSignal() !== host) {
-        return;
-      }
-      this.turnstileLoadErrorSignal.set(false);
-      const size = this.resolveTurnstileSize();
-      this.currentWidgetSize = size;
-      this.turnstileWidgetId = globalThis.window.turnstile.render(host, {
-        sitekey: siteKey,
-        theme: 'dark',
-        size,
-        appearance: 'interaction-only',
-        'before-interactive-callback': () => {
-          this.turnstileNeedsInteractionSignal.set(true);
-        },
-        'after-interactive-callback': () => {
-          this.turnstileNeedsInteractionSignal.set(false);
-        },
-        callback: (token: string) => {
-          this.turnstileChallengeErrorSignal.set(false);
-          this.turnstileTokenChange.emit(token);
-        },
-        'expired-callback': () => {
-          this.turnstileTokenChange.emit(null);
-        },
-        'error-callback': () => {
-          this.turnstileChallengeErrorSignal.set(true);
-          this.turnstileTokenChange.emit(null);
-        }
-      });
-    };
-
-    const handleScriptError = (scriptEl: HTMLScriptElement): void => {
-      if (this.isDestroyed) {
-        return;
-      }
-      this.turnstileLoadErrorSignal.set(true);
-      this.turnstileTokenChange.emit(null);
-      scriptEl.remove();
-    };
-
-    if (globalThis.window?.turnstile) {
-      renderWidget();
-      return;
-    }
-
-    const doc = globalThis.document;
-    if (!doc) {
-      return;
-    }
-    const existingScript = doc.getElementById(TURNSTILE_SCRIPT_ID) as HTMLScriptElement | null;
-    if (existingScript) {
-      existingScript.addEventListener('load', renderWidget, { once: true });
-      existingScript.addEventListener('error', () => handleScriptError(existingScript), {
-        once: true
-      });
-      return;
-    }
-
-    const script = doc.createElement('script');
-    script.id = TURNSTILE_SCRIPT_ID;
-    script.src = TURNSTILE_SCRIPT_SRC;
-    script.async = true;
-    script.defer = true;
-    script.addEventListener('load', renderWidget, { once: true });
-    script.addEventListener('error', () => handleScriptError(script), { once: true });
-    doc.head.appendChild(script);
+    this.turnstileWidget.reset();
   }
 }

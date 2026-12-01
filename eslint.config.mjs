@@ -37,6 +37,30 @@ export default tseslint.config(
     }
   },
   {
+    // The dashboard reaches the browser only through core/browser-env.ts, so UI code stays testable and SSR-safe
+    files: ['apps/dashboard/src/**/*.ts'],
+    ignores: ['apps/dashboard/src/app/core/browser-env.ts', 'apps/dashboard/src/main.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        ...['window', 'document', 'localStorage', 'sessionStorage'].map((name) => ({
+          name,
+          message:
+            'Use browserEnv (core/browser-env.ts) instead of reaching for the browser global.'
+        }))
+      ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "MemberExpression[object.name='globalThis'][property.name=/^(window|document|localStorage|sessionStorage)$/]",
+          message:
+            'Use browserEnv (core/browser-env.ts) instead of reaching for the browser global.'
+        }
+      ]
+    }
+  },
+  {
     files: ['apps/{mcp-server,orchestrator}/src/{domain,application}/**/*.ts'],
     rules: {
       'no-restricted-imports': [

@@ -1660,6 +1660,65 @@ describe('IncidentService', () => {
     }
   });
 
+  it('should keep the staged transitions of the selected incident when a decision targets another one', () => {
+    const sse = installFakeEventSource();
+    const service = new IncidentService();
+    try {
+      service.connectSse('http://localhost:8080');
+      service.currentIncident.set(JSON.parse(JSON.stringify(MOCK_INCIDENT)));
+      service.stagedSseState.set(IncidentState.NOTIFIED);
+
+      sse.emit(IncidentEventType.DECISION, {
+        incidentId: 'inc-other',
+        action: DecisionAction.APPROVE,
+        source: DecisionSource.DEMO_SIMULATION
+      });
+
+      expect(service.stagedSseState()).toBe(IncidentState.NOTIFIED);
+      expect(service.currentIncident()?.id).toBe(MOCK_INCIDENT.id);
+    } finally {
+      service.disconnectSse();
+      sse.restore();
+    }
+  });
+
+  it('should drop the staged state of the previous incident when the detail fetch selects another one', async () => {
+    const service = new IncidentService();
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        new Response(JSON.stringify({ ...MOCK_INCIDENT, id: 'inc-selected' }), { status: 200 })
+      );
+    try {
+      service.currentIncident.set(JSON.parse(JSON.stringify(MOCK_INCIDENT)));
+      service.stagedSseState.set(IncidentState.NOTIFIED);
+
+      await service.fetchIncident('inc-selected', 'http://localhost:8080');
+
+      expect(service.currentIncident()?.id).toBe('inc-selected');
+      expect(service.stagedSseState()).toBeNull();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('should keep the staged state when the detail fetch refreshes the same incident', async () => {
+    const service = new IncidentService();
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(JSON.stringify(MOCK_INCIDENT), { status: 200 }));
+    try {
+      service.currentIncident.set(JSON.parse(JSON.stringify(MOCK_INCIDENT)));
+      service.stagedSseState.set(IncidentState.NOTIFIED);
+
+      await service.fetchIncident(MOCK_INCIDENT.id, 'http://localhost:8080');
+
+      expect(service.stagedSseState()).toBe(IncidentState.NOTIFIED);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it('should apply an SSE event once after reconnecting', () => {
     const sse = installFakeEventSource();
     const service = new IncidentService();
@@ -1812,6 +1871,45 @@ describe('IncidentService', () => {
 
       expect(detailFetches()).toBe(0);
       expect(service.currentIncident()).toBeNull();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('should apply a simulated decision only to the incident that was sent', async () => {
+    const service = new IncidentService();
+    let resolveDecision: (res: Response) => void = () => undefined;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      if (String(input).endsWith('/api/demo/simulate-decision')) {
+        return new Promise<Response>((resolve) => {
+          resolveDecision = resolve;
+        });
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ status: TargetHealthStatus.HEALTHY }), { status: 200 })
+      );
+    });
+    try {
+      service.currentIncident.set({
+        ...JSON.parse(JSON.stringify(MOCK_INCIDENT)),
+        id: 'inc-sent',
+        state: IncidentState.NOTIFIED
+      });
+      const pending = service.simulateDecision(DecisionAction.APPROVE, baseUrl);
+
+      // Another incident takes the view before the POST completes
+      service.currentIncident.set({
+        ...JSON.parse(JSON.stringify(MOCK_INCIDENT)),
+        id: 'inc-selected-meanwhile',
+        state: IncidentState.INVESTIGATING
+      });
+      resolveDecision(new Response('{}', { status: 200 }));
+      const result = await pending;
+
+      expect(result.ok).toBe(true);
+      expect(service.currentIncident()?.id).toBe('inc-selected-meanwhile');
+      expect(service.currentIncident()?.state).toBe(IncidentState.INVESTIGATING);
+      expect(service.currentIncident()?.decision).toBeUndefined();
     } finally {
       fetchSpy.mockRestore();
     }

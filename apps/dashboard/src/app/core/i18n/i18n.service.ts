@@ -3,6 +3,7 @@ import { EN_TRANSLATIONS } from './en.translations.js';
 import { ES_TRANSLATIONS } from './es.translations.js';
 import { Language, type TranslationDictionary } from './i18n.types.js';
 import { PT_TRANSLATIONS } from './pt.translations.js';
+import { browserEnv } from '../browser-env.js';
 
 export { Language } from './i18n.types.js';
 export type { TranslationDictionary } from './i18n.types.js';
@@ -67,43 +68,23 @@ export class I18nService {
   }
 
   private readPersistedLanguage(): Language {
-    try {
-      const storage = globalThis.localStorage;
-      if (storage && typeof storage.getItem === 'function') {
-        const stored = storage.getItem(LOCALE_STORAGE_KEY);
-        if (isSupportedLanguage(stored)) {
-          return stored;
-        }
-        const legacy = storage.getItem(LEGACY_LOCALE_STORAGE_KEY);
-        if (isSupportedLanguage(legacy)) {
-          this.persistLanguage(legacy);
-          return legacy;
-        }
-      }
-    } catch {
-      // Ignore storage access errors in SSR, private browsing, or non-browser environments
+    const stored = browserEnv.storage.get(LOCALE_STORAGE_KEY);
+    if (isSupportedLanguage(stored)) {
+      return stored;
+    }
+    const legacy = browserEnv.storage.get(LEGACY_LOCALE_STORAGE_KEY);
+    if (isSupportedLanguage(legacy)) {
+      this.persistLanguage(legacy);
+      return legacy;
     }
     return Language.PT_BR;
   }
 
   private persistLanguage(lang: Language): void {
-    try {
-      const storage = globalThis.localStorage;
-      if (storage && typeof storage.setItem === 'function') {
-        storage.setItem(LOCALE_STORAGE_KEY, lang);
-      }
-    } catch {
-      // Ignore storage write errors (quota exceeded or restricted storage)
-    }
+    browserEnv.storage.set(LOCALE_STORAGE_KEY, lang);
   }
 
   private syncDocumentLang(lang: Language): void {
-    try {
-      if (typeof document !== 'undefined' && document.documentElement) {
-        document.documentElement.lang = lang;
-      }
-    } catch {
-      // Ignore DOM access errors in non-browser environments
-    }
+    browserEnv.setDocumentLanguage(lang);
   }
 }

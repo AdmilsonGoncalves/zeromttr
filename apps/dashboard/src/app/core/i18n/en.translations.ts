@@ -126,7 +126,9 @@ export const EN_TRANSLATIONS: TranslationDictionary = {
   resendDegradedBody:
     'The Resend API rejected the configured sender domain (HTTP 403/delivery error). The incident remains active for simulated decision in the dashboard.',
   awaitingDecisionBadge: 'Awaiting on-call decision via HMAC link dispatched by email',
-  simulateDecisionBtn: 'Approve Hotfix (On-Call)',
+  decisionMenuBtn: 'Approve or reject',
+  simulateDecisionBtn: 'Approve Hotfix',
+  simulateRejectionBtn: 'Reject Hotfix',
   decisionPageTitle: 'Remediation Decision Confirmation',
   decisionIncidentIdLabel: 'Incident ID:',
   decisionRequestedActionLabel: 'Requested Action:',
@@ -195,7 +197,9 @@ export const EN_TRANSLATIONS: TranslationDictionary = {
   tooltipUserManual: 'User manual',
   tooltipViewPr: 'Open the autonomously generated hotfix Pull Request on GitHub.',
   tooltipSimulateDecision:
-    'Records on-call approval directly from the dashboard (in production, confirmation requires the HMAC link sent by email).',
+    'Records the on-call approval or rejection directly from the dashboard (in production, confirmation requires the HMAC link sent by email).',
+  tooltipSimulateBlockedDegraded:
+    'Target already degraded: the Grafana alert may still be active, so a new notification can be delayed until the configured repeat interval. Use Restore Service and wait ~30s so the alert can clear before simulating another incident.',
 
   // === Toasts & Notifications ===
   toastLiveKeyRequiredSummary: 'Live key invalid or not provided',
@@ -221,6 +225,11 @@ export const EN_TRANSLATIONS: TranslationDictionary = {
   toastDecisionApprovedSummary: 'Hotfix approved',
   toastDecisionApprovedDetail:
     'Approval recorded and incident resolved. Incident data remains on screen for inspection.',
+  toastDecisionRejectedSummary: 'Hotfix rejected',
+  toastDecisionRejectedDetail:
+    'Rejection recorded and incident closed. The data stays on screen for inspection.',
+  toastDecisionRejectedLiveDetail:
+    'Rejection recorded and incident closed. The service stays degraded: use Restore Service to simulate another incident.',
   toastHealthyTrafficStartedSummary: 'Healthy traffic started',
   toastHealthyTrafficStartedDetail: 'Continuous healthy requests streaming to {{service}}.',
   toastHealthyTrafficStoppedSummary: 'Healthy traffic stopped',

@@ -1,7 +1,9 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   EventEmitter,
+  HostListener,
   Input,
   Output,
   SecurityContext,
@@ -15,6 +17,7 @@ import { Button } from 'primeng/button';
 import { Tag } from 'primeng/tag';
 import { Tooltip } from 'primeng/tooltip';
 import { UiSeverity } from '../../core/constants.js';
+import { incidentStateMeta } from '../../core/incident-state-meta.js';
 import { IncidentState, NotificationStatus, type IncidentDetail } from '../../core/contract.js';
 import { I18nService, type TranslationDictionary } from '../../core/i18n/i18n.service.js';
 
@@ -46,29 +49,109 @@ export class RemediationPanelComponent {
   @Input()
   set demoModeEnabled(value: boolean) {
     this.demoModeEnabledSignal.set(value);
+    // The expanded options belong to the button that was on screen: a stale one must not reappear later
+    this.closeDecision();
   }
 
   @Input()
   set incident(value: IncidentDetail | null) {
+    // Updates of the same incident keep the options open; another incident (or none) must not inherit them
+    if (this.incidentSignal()?.id !== value?.id) {
+      this.closeDecision();
+    }
     this.incidentSignal.set(value);
   }
 
   @Input()
   set displayedFsmState(value: IncidentState | undefined) {
     this.displayedFsmStateSignal.set(value);
+    this.closeDecision();
   }
 
   @Input()
   set simulationLockedByTurnstile(value: boolean) {
     this.simulationLockedByTurnstileSignal.set(value);
+    if (value) {
+      this.closeDecision();
+    }
   }
 
   @Input()
   set isSimulatingDecision(value: boolean) {
     this.isSimulatingDecisionSignal.set(value);
+    if (value) {
+      this.closeDecision();
+    } else if (this.restoreFocusWhenSettled) {
+      // The request settled (also on failure): the Decision button is back, so the keyboard user gets their place back
+      this.restoreFocusWhenSettled = false;
+      this.focusOnNextTick('[data-decision-trigger] button');
+    }
   }
 
   @Output() readonly simulateDecision = new EventEmitter<void>();
+  @Output() readonly simulateRejection = new EventEmitter<void>();
+
+  /** Approve and reject live under one Decision button, which expands in place into the two options. */
+  readonly isDecisionOpenSignal = signal<boolean>(false);
+
+  private restoreFocusWhenSettled = false;
+
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef, { optional: true });
+
+  openDecision(): void {
+    if (this.simulationLockedByTurnstileSignal() || this.isSimulatingDecisionSignal()) {
+      return;
+    }
+    this.isDecisionOpenSignal.set(true);
+    // The Decision button is replaced by the options, so keyboard focus moves to the first of them
+    this.focusOnNextTick('[data-decision-actions] button');
+  }
+
+  /** Swapping the buttons drops the focused element; focus is placed again once the new one is rendered. */
+  private focusOnNextTick(selector: string): void {
+    setTimeout(() => {
+      const target = this.host?.nativeElement.querySelector<HTMLButtonElement>(selector);
+      // A disabled control cannot take focus (locked by Turnstile) and a removed one means the decision is over
+      if (target && !target.disabled) {
+        target.focus();
+      }
+    }, 0);
+  }
+
+  closeDecision(): void {
+    this.isDecisionOpenSignal.set(false);
+  }
+
+  chooseDecision(action: 'approve' | 'reject'): void {
+    this.closeDecision();
+    this.restoreFocusWhenSettled = true;
+    if (action === 'approve') {
+      this.simulateDecision.emit();
+      return;
+    }
+    this.simulateRejection.emit();
+  }
+
+  /** A press outside the two options dismisses them; presses on the options themselves are left alone. */
+  @HostListener('document:pointerdown', ['$event'])
+  onDecisionPointerDown(event: Event): void {
+    if (!this.isDecisionOpenSignal()) {
+      return;
+    }
+    const target = event.target as { closest?: (selector: string) => unknown } | null;
+    if (!target?.closest?.('[data-decision-actions]')) {
+      this.closeDecision();
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  onDecisionEscape(): void {
+    if (!this.isDecisionOpenSignal()) {
+      return;
+    }
+    this.closeDecision();
+    this.focusOnNextTick('[data-decision-trigger] button');
+  }
 
   readonly prBadge = computed<PrBadgeConfig>(() => {
     const incident = this.incidentSignal();
@@ -76,16 +159,7 @@ export class RemediationPanelComponent {
       return { labelKey: 'githubPrIdleStatus', severity: UiSeverity.SECONDARY };
     }
     const state = this.displayedFsmStateSignal() ?? incident.state;
-    if (state === IncidentState.RESOLVED) {
-      return { labelKey: 'githubPrApprovedStatus', severity: UiSeverity.SUCCESS };
-    }
-    if (state === IncidentState.REJECTED) {
-      return { labelKey: 'githubPrRejectedStatus', severity: UiSeverity.DANGER };
-    }
-    if (state === IncidentState.FAILED) {
-      return { labelKey: 'githubPrClosedStatus', severity: UiSeverity.DANGER };
-    }
-    return { labelKey: 'githubPrOpenStatus', severity: UiSeverity.SUCCESS };
+    return incidentStateMeta(state).prBadge;
   });
 
   readonly safeResendPreview = computed<string>(() => {

@@ -133,7 +133,9 @@ export const ES_TRANSLATIONS: TranslationDictionary = {
   resendDegradedBody:
     'La API de Resend rechazó el dominio remitente configurado (HTTP 403/error de entrega). El incidente sigue activo para decisión simulada en el panel.',
   awaitingDecisionBadge: 'Esperando decisión humana vía enlace HMAC enviado por correo al guardia',
-  simulateDecisionBtn: 'Aprobar Hotfix (Guardia)',
+  decisionMenuBtn: 'Aprobar o rechazar',
+  simulateDecisionBtn: 'Aprobar Hotfix',
+  simulateRejectionBtn: 'Rechazar Hotfix',
   decisionPageTitle: 'Confirmación de Decisión de Remediación',
   decisionIncidentIdLabel: 'ID del Incidente:',
   decisionRequestedActionLabel: 'Acción Solicitada:',
@@ -204,7 +206,9 @@ export const ES_TRANSLATIONS: TranslationDictionary = {
   tooltipUserManual: 'Manual de instrucciones',
   tooltipViewPr: 'Abre en GitHub el Pull Request de hotfix generado automáticamente.',
   tooltipSimulateDecision:
-    'Registra la aprobación del ingeniero de guardia desde el panel (en producción, la confirmación requiere el enlace HMAC enviado por correo).',
+    'Registra la aprobación o el rechazo del ingeniero de guardia desde el panel (en producción, la confirmación requiere el enlace HMAC enviado por correo).',
+  tooltipSimulateBlockedDegraded:
+    'Objetivo ya degradado: la alerta de Grafana puede seguir activa, y una nueva notificación puede retrasarse hasta el intervalo de repetición configurado. Use Restaurar Servicio y espere ~30s para que la alerta se cierre antes de simular otro incidente.',
 
   // === Toasts & Notifications ===
   toastLiveKeyRequiredSummary: 'Clave Live inválida o no informada',
@@ -232,6 +236,11 @@ export const ES_TRANSLATIONS: TranslationDictionary = {
   toastDecisionApprovedSummary: 'Hotfix aprobado',
   toastDecisionApprovedDetail:
     'Aprobación registrada e incidente resuelto. Los datos permanecen en pantalla para inspección.',
+  toastDecisionRejectedSummary: 'Hotfix rechazado',
+  toastDecisionRejectedDetail:
+    'Rechazo registrado e incidente cerrado. Los datos permanecen en pantalla para su inspección.',
+  toastDecisionRejectedLiveDetail:
+    'Rechazo registrado e incidente cerrado. El servicio sigue degradado: use Restaurar Servicio para simular otro incidente.',
   toastHealthyTrafficStartedSummary: 'Tráfico saludable activado',
   toastHealthyTrafficStartedDetail: 'Solicitudes saludables continuas enviándose a {{service}}.',
   toastHealthyTrafficStoppedSummary: 'Tráfico saludable detenido',

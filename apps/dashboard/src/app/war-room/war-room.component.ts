@@ -16,6 +16,7 @@ import {
 import { I18nService, type Language } from '../core/i18n/i18n.service.js';
 import { IncidentService, type DemoActionResult } from '../core/incident.service.js';
 import { SystemSettingsService } from '../core/system-settings.service.js';
+import { DemoSettingsFacade } from '../shared/demo-settings/demo-settings.facade.js';
 import { EvidencePanelComponent } from './evidence-panel/evidence-panel.component.js';
 import { FsmTimelineComponent } from './fsm-timeline/fsm-timeline.component.js';
 import { RemediationPanelComponent } from './remediation-panel/remediation-panel.component.js';
@@ -49,12 +50,20 @@ export class WarRoomComponent implements OnInit, OnDestroy {
   readonly incidentService = inject(IncidentService);
   readonly settingsService = inject(SystemSettingsService, { optional: true });
   readonly messageService = inject(MessageService, { optional: true }) ?? new MessageService();
+  private readonly demoSettings = inject(DemoSettingsFacade);
 
   private readonly unsubscribers: Array<() => void> = [];
   private suppressGrafanaWaitWarning = false;
 
   ngOnInit(): void {
     this.unsubscribers.push(
+      this.demoSettings.registerActions({
+        changeMode: (mode) => this.onModeChange(mode),
+        changeLiveKey: (key) => this.onLiveKeyChange(key),
+        toggleHealthyTraffic: () => void this.onToggleHealthyTraffic(),
+        triggerChaos: () => void this.onTriggerChaos(),
+        resetService: () => void this.onResetService()
+      }),
       this.incidentService.onAlertSuppressed((event) => this.notifyAlertSuppressed(event)),
       this.incidentService.onLlmFailed((event) => this.notifyLlmFailed(event)),
       this.incidentService.onLiveWaitExceeded((seconds) => this.notifyGrafanaRepeatWait(seconds))
@@ -346,6 +355,29 @@ export class WarRoomComponent implements OnInit, OnDestroy {
       severity: ToastSeverity.SUCCESS,
       summary: this.i18n.t('toastDecisionApprovedSummary'),
       detail: this.i18n.t('toastDecisionApprovedDetail'),
+      life: 5000
+    });
+  }
+
+  /**
+   * Triggers a simulated rejection in demo mode; the target stays degraded until the service is restored.
+   */
+  async onSimulateRejection(): Promise<void> {
+    const result = await this.incidentService.simulateDecision(DecisionAction.REJECT);
+    if (!result.ok) {
+      this.notifyActionError(result);
+      return;
+    }
+
+    this.messageService.add({
+      severity: ToastSeverity.ERROR,
+      summary: this.i18n.t('toastDecisionRejectedSummary'),
+      // Only a live target is left degraded; replay never degrades the real one
+      detail: this.i18n.t(
+        this.incidentService.activeMode() === IncidentExecutionMode.LIVE
+          ? 'toastDecisionRejectedLiveDetail'
+          : 'toastDecisionRejectedDetail'
+      ),
       life: 5000
     });
   }

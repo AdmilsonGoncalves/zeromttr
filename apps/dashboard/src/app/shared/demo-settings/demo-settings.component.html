@@ -201,12 +201,18 @@
             [label]="i18n.t('simulateIncident')"
             severity="danger"
             size="small"
-            [disabled]="isWorkflowRunningSignal() || simulationLockedByTurnstileSignal()"
+            [disabled]="
+              isWorkflowRunningSignal() ||
+              simulationLockedByTurnstileSignal() ||
+              isSimulateBlockedByDegradedTargetSignal()
+            "
             (onClick)="onTriggerChaos()"
             [pTooltip]="
               simulationLockedByTurnstileSignal()
                 ? i18n.t('tooltipTurnstilePending')
-                : i18n.t('tooltipSimulateIncident')
+                : isSimulateBlockedByDegradedTargetSignal()
+                  ? i18n.t('tooltipSimulateBlockedDegraded')
+                  : i18n.t('tooltipSimulateIncident')
             "
             tooltipPosition="left"
             styleClass="w-full text-xs font-semibold py-2"

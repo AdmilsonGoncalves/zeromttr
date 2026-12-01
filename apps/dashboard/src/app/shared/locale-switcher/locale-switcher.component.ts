@@ -13,6 +13,7 @@ import {
   signal
 } from '@angular/core';
 import { Tooltip } from 'primeng/tooltip';
+import { browserEnv } from '../../core/browser-env.js';
 import { I18nService, Language } from '../../core/i18n/i18n.service.js';
 
 export interface LocaleOption {
@@ -104,7 +105,7 @@ export class LocaleSwitcherComponent {
       if (buttons.length === 0) {
         return;
       }
-      const activeIdx = buttons.indexOf(globalThis.document?.activeElement as HTMLButtonElement);
+      const activeIdx = buttons.indexOf(browserEnv.activeElement() as HTMLButtonElement);
       let nextIdx = 0;
       if (event.key === 'End') {
         nextIdx = buttons.length - 1;

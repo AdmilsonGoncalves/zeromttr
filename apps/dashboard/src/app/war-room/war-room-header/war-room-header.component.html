@@ -62,24 +62,7 @@
     <!-- Demo Drawer Trigger + Settings + Always-Available Language Switcher -->
     <div class="flex items-center gap-2 shrink-0 ms-auto">
       @if (demoModeEnabledSignal()) {
-        <app-demo-settings
-          [demoModeEnabled]="demoModeEnabledSignal()"
-          [targetStatus]="targetStatusSignal()"
-          [activeMode]="activeModeSignal()"
-          [isWorkflowRunning]="isWorkflowRunningSignal()"
-          [liveDemoKey]="liveDemoKeySignal()"
-          [requireDemoKey]="requireDemoKeySignal()"
-          [simulationLockedByTurnstile]="simulationLockedByTurnstileSignal()"
-          [healthyTrafficActive]="healthyTrafficActiveSignal()"
-          [isTogglingTraffic]="isTogglingTrafficSignal()"
-          [isResetting]="isResettingSignal()"
-          [isSimulating]="isSimulatingSignal()"
-          (modeChange)="modeChange.emit($event)"
-          (liveKeyChange)="liveKeyChange.emit($event)"
-          (toggleHealthyTraffic)="toggleHealthyTraffic.emit()"
-          (triggerChaos)="triggerChaos.emit()"
-          (resetService)="resetService.emit()"
-        />
+        <app-demo-settings-container />
       }
 
       <app-system-settings [demoModeEnabled]="demoModeEnabledSignal()" />

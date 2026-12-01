@@ -7,21 +7,7 @@
     [demoModeEnabled]="incidentService.demoModeEnabled()"
     [sseConnected]="incidentService.sseConnected()"
     [targetStatus]="incidentService.targetStatus()"
-    [activeMode]="incidentService.activeMode()"
-    [isWorkflowRunning]="incidentService.isWorkflowRunning()"
-    [liveDemoKey]="incidentService.liveDemoKey()"
-    [requireDemoKey]="incidentService.requireDemoKey()"
-    [simulationLockedByTurnstile]="incidentService.isSimulationLockedByTurnstile()"
-    [healthyTrafficActive]="incidentService.targetMetrics()?.healthyTrafficActive ?? false"
-    [isTogglingTraffic]="incidentService.isTogglingTraffic()"
-    [isResetting]="incidentService.isResetting()"
-    [isSimulating]="incidentService.isSimulating()"
-    (modeChange)="onModeChange($event)"
-    (liveKeyChange)="onLiveKeyChange($event)"
     (langChange)="onLangChange($event)"
-    (toggleHealthyTraffic)="onToggleHealthyTraffic()"
-    (triggerChaos)="onTriggerChaos()"
-    (resetService)="onResetService()"
   />
 
   <app-war-room-notices
@@ -74,6 +60,7 @@
       [simulationLockedByTurnstile]="incidentService.isSimulationLockedByTurnstile()"
       [isSimulatingDecision]="incidentService.isSimulatingDecision()"
       (simulateDecision)="onSimulateDecision()"
+      (simulateRejection)="onSimulateRejection()"
     />
   </div>
 </div>
