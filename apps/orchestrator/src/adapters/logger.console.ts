@@ -18,18 +18,16 @@ const LOG_LEVEL_WEIGHT: Record<LogLevel, number> = {
 
 const REDACTED_VALUE = '[REDACTED]';
 
-// A quote ends the value only when it closes a quoted field: followed by a closing `}` or `]` (itself followed by a
-// delimiter or the end), or by `,` and the next quoted key (`,"authorization":`). Inside a JSON or single-quoted message
-// the value then does not swallow the next field and its credential marker, while a quote inside the secret itself
-// (`alpha',beta`, `ab"}zz`) stays part of the value. When in doubt the mask runs on, which only over-masks.
+// A query value runs to the next `&` or whitespace, whatever it contains: a secret may hold quotes, commas or braces, so
+// no character in it can be told apart from the end of a surrounding field. It runs only after the shared redaction, which
+// has already masked the credential fields that may follow it (`"authorization":...`, `Bearer ...`) and the quoted
+// values it leaves alone here. At worst this masks a neighbouring field too, never less than the secret.
 const QUERY_SECRET_VALUE =
-  /([#&?](?:sig|approveSig|rejectSig|token|apiKey|secret)=)(?!["'])(?:[^&\s"']|["'](?!\s*(?:[}\]](?=[\s,}\]:]|$)|,\s*["'][\w.-]+["']\s*:)))+/gi;
+  /([#&?](?:sig|approveSig|rejectSig|token|apiKey|secret)=)(?!["'])[^&\s]+/gi;
 
 function sanitizeLogString(value: string): string {
-  // A query value runs to the next `&` or whitespace, so mask it whole before the shared rules, which stop at `,` or
-  // `;`; quoted values are left to those rules
-  const queryRedacted = value.replace(QUERY_SECRET_VALUE, '$1[REDACTED]');
-  return redactSecrets(queryRedacted, { collapseWhitespace: false });
+  const redacted = redactSecrets(value, { collapseWhitespace: false });
+  return redacted.replace(QUERY_SECRET_VALUE, '$1[REDACTED]');
 }
 
 function resolveMinLevel(rawLevel?: string): LogLevel {

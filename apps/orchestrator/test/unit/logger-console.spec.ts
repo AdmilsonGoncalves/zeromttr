@@ -144,6 +144,8 @@ describe('ConsoleJsonLogger', () => {
   it.each([
     ["GET /x?token=alpha',beta&keep=1", /alpha|beta/],
     ["GET /x?token=alpha'}beta&keep=1", /alpha|beta/],
+    ["GET /x?token=alpha'},beta&keep=1", /alpha|beta/],
+    ['GET /x?token=alpha"},{\'beta&keep=1', /alpha|beta/],
     ['GET /x?token=alpha",beta&keep=1', /alpha|beta/],
     ["GET /x?secret=alpha',beta;gamma&keep=1", /alpha|beta|gamma/]
   ])(
