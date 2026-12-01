@@ -3,3 +3,6 @@
 # Same synthetic fixtures, now in the extracted redaction tests (MY_API_KEY=abc123, fake GITHUB_TOKEN), not real credentials
 e732011b1d69b391995bf8e8ed2be38a60579d09:apps/mcp-server/test/unit/foundation.spec.ts:generic-api-key:145
 e732011b1d69b391995bf8e8ed2be38a60579d09:libs/utils/test/unit/redact.utils.spec.ts:generic-api-key:34
+# Same synthetic fixtures after the squash merge of the backend refactor (new commit SHA): MY_API_KEY=abc123 and a fake GITHUB_TOKEN, not real credentials
+c2c28f1840b8d84af17c0c059cd1d688b5e02c0a:apps/mcp-server/test/unit/foundation.spec.ts:generic-api-key:145
+c2c28f1840b8d84af17c0c059cd1d688b5e02c0a:libs/utils/test/unit/redact.utils.spec.ts:generic-api-key:64
