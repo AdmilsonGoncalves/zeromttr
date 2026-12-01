@@ -112,6 +112,20 @@ describe('ConsoleJsonLogger', () => {
     expect(parsed.message).toContain('token=[REDACTED]');
   });
 
+  it('should keep masking a Basic credential that follows a query token inside a JSON message', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const logger = new ConsoleJsonLogger(LogLevel.INFO);
+
+    logger.warn({
+      event: OrchestratorLogEvent.RESEND_NOTIFICATION_DEGRADED,
+      message: '{"url":"/x?token=abc","authorization":"Basic top-secret"}'
+    });
+
+    const parsed = JSON.parse(String(warnSpy.mock.calls[0][0]));
+    expect(parsed.message).not.toContain('abc');
+    expect(parsed.message).not.toContain('top-secret');
+  });
+
   it('should mask a whole query value that contains an apostrophe', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const logger = new ConsoleJsonLogger(LogLevel.INFO);

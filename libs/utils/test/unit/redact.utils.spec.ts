@@ -3,6 +3,21 @@ import { isSensitiveFieldName, redactSecrets } from '../../src/redact.utils.js';
 
 describe('redactSecrets', () => {
   it.each([
+    [
+      'a quoted authorization field with a Basic credential',
+      '{"authorization":"Basic top-secret"}',
+      '{"authorization":"[REDACTED]"}'
+    ],
+    [
+      'an unquoted authorization header with a Basic credential',
+      'Authorization: Basic dXNlcjpwYXNz',
+      'Authorization: [REDACTED]'
+    ],
+    [
+      'a bare Basic credential',
+      'proxy sent Basic dXNlcjpwYXNzd29yZA== upstream',
+      'proxy sent Basic [REDACTED] upstream'
+    ],
     ['a bearer token', 'GitHub 401: Bearer ghp_abcdef123456', 'GitHub 401: Bearer [REDACTED]'],
     [
       'credentials in a URL',

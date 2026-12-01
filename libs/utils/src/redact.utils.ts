@@ -4,6 +4,10 @@
 const SECRET_KEY_NAMES =
   'access_token|accessToken|refresh_token|refreshToken|id_token|idToken|api_key|apikey|key|token|secret|password|client_secret|clientSecret|approveSig|rejectSig|sig';
 
+// Only quoted `authorization` values are masked through the key list: an unquoted one carries a scheme (`Bearer x`,
+// `Basic x`) that its own rules below mask, and the plain unquoted rule would take the scheme word for the value
+const QUOTED_KEY_NAMES = `${SECRET_KEY_NAMES}|authorization`;
+
 export interface RedactSecretsOptions {
   /** Collapse runs of whitespace into one space and trim the result (default: true). */
   collapseWhitespace?: boolean;
@@ -21,7 +25,7 @@ export function redactSecrets(rawMessage: string, options: RedactSecretsOptions 
     // Quoted values first: the Bearer rule would otherwise consume the backslash of an escaped quote and cut the value short
     .replace(
       new RegExp(
-        `((?<![A-Za-z0-9])(?:${SECRET_KEY_NAMES})["']?\\s*[=:]\\s*)(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*')`,
+        `((?<![A-Za-z0-9])(?:${QUOTED_KEY_NAMES})["']?\\s*[=:]\\s*)(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*')`,
         'gi'
       ),
       '$1"[REDACTED]"'
@@ -29,13 +33,19 @@ export function redactSecrets(rawMessage: string, options: RedactSecretsOptions 
     // A quoted value cut off by truncation never closes: redact everything up to the end
     .replace(
       new RegExp(
-        `((?<![A-Za-z0-9])(?:${SECRET_KEY_NAMES})["']?\\s*[=:]\\s*)(?:"(?:[^"\\\\]|\\\\.)*|'(?:[^'\\\\]|\\\\.)*)\\\\?$`,
+        `((?<![A-Za-z0-9])(?:${QUOTED_KEY_NAMES})["']?\\s*[=:]\\s*)(?:"(?:[^"\\\\]|\\\\.)*|'(?:[^'\\\\]|\\\\.)*)\\\\?$`,
         'gi'
       ),
       '$1"[REDACTED]'
     )
     // Before the unquoted rule, which would otherwise consume only the word `Bearer` and expose the credential
     .replace(/\bBearer\s+[^\s"'},;]+/gi, 'Bearer [REDACTED]')
+    // Any other scheme of an Authorization header (Basic, Digest...), and a bare Basic credential in free text
+    .replace(
+      /((?<![A-Za-z0-9])authorization["']?\s*[=:]\s*)(?!Bearer\b)[A-Za-z]+\s+[^\s"'},;]+/gi,
+      '$1[REDACTED]'
+    )
+    .replace(/\bBasic\s+[A-Za-z0-9+/]{8,}={0,2}/g, 'Basic [REDACTED]')
     .replace(
       new RegExp(`((?<![A-Za-z0-9])(?:${SECRET_KEY_NAMES})["']?\\s*[=:]\\s*)[^&\\s,;"'}]+`, 'gi'),
       '$1[REDACTED]'
