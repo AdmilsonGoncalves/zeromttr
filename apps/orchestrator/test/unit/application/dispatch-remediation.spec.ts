@@ -182,6 +182,51 @@ describe('DispatchRemediation Use Case', () => {
     );
   });
 
+  it('should keep using the LLM when only the baseline file, which never reaches the provider, matches a PII pattern', async () => {
+    const incident = createMockIncident();
+    const repo: IncidentRepository = {
+      findById: vi.fn(async () => incident),
+      findOpenByFingerprint: vi.fn(async () => null),
+      findAll: vi.fn(async () => [incident]),
+      save: vi.fn(async () => {})
+    };
+    const tools = {
+      createRemediationPr: vi.fn(async () => ({
+        branchName: 'hotfix/zeromttr-inc-test-001',
+        branchUrl: 'https://github.com/example/repo/tree/hotfix/zeromttr-inc-test-001',
+        pullRequestUrl: 'https://github.com/example/repo/pull/42',
+        commitSha: 'commit123456'
+      })),
+      annotateGrafanaIncident: vi.fn(async () => ({ annotationId: 101, success: true }))
+    } as unknown as ToolsPort;
+    const llmAdapter: ReasoningPort = {
+      synthesizeRcaAndPatch: vi.fn(async (): Promise<RcaAndPatchSynthesis> => ({
+        summary: 'LLM generated summary',
+        rootCause: 'Connection leak',
+        evidenceRefs: ['trace1'],
+        suspectFilePath: 'apps/target-app-demo/src/repositories/payment.repository.ts',
+        patchedContent: validPatch,
+        explanation: 'Restored finally block'
+      }))
+    };
+    const fallbackAdapter: ReasoningPort = { synthesizeRcaAndPatch: vi.fn() };
+    const broadcaster: EventBroadcasterPort = { broadcast: vi.fn() };
+    const evidenceWithBaselinePii: CollectedEvidence = {
+      ...validEvidence,
+      gitDiff: {
+        ...validEvidence.gitDiff!,
+        baselineFileContent: '// legacy sample cpf:529.982.247-25\nexport const healthy = true;'
+      }
+    };
+
+    const useCase = new DispatchRemediation(repo, tools, llmAdapter, fallbackAdapter, broadcaster);
+    const result = await useCase.execute(incident.id, evidenceWithBaselinePii, 'blob123');
+
+    expect(llmAdapter.synthesizeRcaAndPatch).toHaveBeenCalled();
+    expect(fallbackAdapter.synthesizeRcaAndPatch).not.toHaveBeenCalled();
+    expect(result.reasoningSource).toBe('llm');
+  });
+
   it('should fail-closed to fallback adapter when CPF appears in traceAnalysis.criticalOperation', async () => {
     const incident = createMockIncident();
     const repo: IncidentRepository = {

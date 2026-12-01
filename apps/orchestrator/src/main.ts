@@ -216,7 +216,7 @@ function createSettingsRouterFactory(params: {
   demoEnabled: boolean;
 }) {
   const readonlyInfo = {
-    targetGithubRepo: resolveTargetRepoUrl(),
+    targetGithubRepo: resolveTargetRepoUrl(process.env),
     targetBaseBranch: process.env.TARGET_BASE_BRANCH || 'release/target-v2.14.8',
     targetStatusProvider: params.targetStatusProvider,
     grafanaRepeatInterval: process.env.GRAFANA_ALERT_REPEAT_INTERVAL || '1m',
@@ -339,7 +339,8 @@ export function bootstrap(port: number = parseNumber(process.env.PORT, 8080)): h
     adapters.toolsPort,
     adapters.broadcaster,
     getSettings().targetServicePath,
-    getSettings
+    getSettings,
+    resolveTargetRepoUrl(process.env)
   );
   const dispatchRemediation = new DispatchRemediation(
     adapters.repository,
@@ -359,7 +360,8 @@ export function bootstrap(port: number = parseNumber(process.env.PORT, 8080)): h
     credentials.dashboardUrl,
     logger,
     credentials.onCallEmail,
-    getSettings
+    getSettings,
+    resolveTargetRepoUrl(process.env)
   );
   const recordDecision = new RecordDecision(
     adapters.repository,

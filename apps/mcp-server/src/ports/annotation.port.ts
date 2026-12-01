@@ -1,9 +1,5 @@
-export interface AnnotationRequest {
-  time?: number;
-  text: string;
-  tags?: string[];
-  pull_request_url?: string;
-}
+import type { AnnotateGrafanaIncidentRequest } from '@zeromttr/contracts';
+export type AnnotationRequest = AnnotateGrafanaIncidentRequest;
 
 export interface AnnotationReceipt {
   id: number;

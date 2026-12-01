@@ -15,6 +15,7 @@ import type { RcaReport } from '../domain/rca-report.js';
 import type { EventBroadcasterPort } from '../ports/event-broadcaster.port.js';
 import type { IncidentRepository } from '../ports/incident-repository.port.js';
 import type { LoggerPort } from '../ports/logger.port.js';
+import { broadcastTransition } from '../application/broadcast-transition.js';
 
 export interface ReplayRunnerOptions {
   snapshotPath?: string;
@@ -227,13 +228,7 @@ export class ReplayRunner {
     for (let idx = currentIdx + 1; idx <= targetIdx; idx++) {
       const nextState = REPLAY_ORDERED_STATES[idx];
       const transition = incident.transition(nextState, `Replay step: ${nextState}`);
-      this.broadcaster.broadcast(IncidentEventType.TRANSITION, {
-        incidentId: incident.id,
-        from: transition.from,
-        to: transition.to,
-        at: transition.at,
-        reason: transition.reason
-      });
+      broadcastTransition(this.broadcaster, incident.id, transition);
     }
   }
 

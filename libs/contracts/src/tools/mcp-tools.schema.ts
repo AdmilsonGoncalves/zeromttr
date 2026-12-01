@@ -2,14 +2,18 @@ import { z } from 'zod';
 import { FinOpsMetricsSchema } from './finops.schema.js';
 import { ReasoningSourceSchema } from '../llm/reasoning.schema.js';
 
-const TRACE_ID_REGEX = /^[0-9a-f]{32}$/i;
+// Explicit case-inclusive class: the JSON Schema derived for MCP clients drops regex flags such as `i`
+const TRACE_ID_REGEX = /^[0-9a-fA-F]{32}$/;
 
 // 1. execute_promql_range
 export const ExecutePromqlRangeInputSchema = z.object({
-  query: z.string().min(1),
-  start: z.string().datetime({ offset: true }),
-  end: z.string().datetime({ offset: true }),
-  step: z.string().optional().default('15s')
+  query: z.string().min(1).describe('The PromQL expression to evaluate'),
+  start: z.string().datetime({ offset: true }).describe('Start time in ISO8601 format'),
+  end: z
+    .string()
+    .datetime({ offset: true })
+    .describe('End time in ISO8601 format (max window 24h)'),
+  step: z.string().optional().default('15s').describe('Query resolution step duration (e.g. 15s)')
 });
 
 export const SummarizedPromqlSeriesSchema = z.object({
@@ -29,7 +33,10 @@ export const ExecutePromqlRangeOutputSchema = z.object({
 
 // 2. analyze_otel_trace
 export const AnalyzeOtelTraceInputSchema = z.object({
-  trace_id: z.string().regex(TRACE_ID_REGEX, 'Must be a 32-character hexadecimal string')
+  trace_id: z
+    .string()
+    .regex(TRACE_ID_REGEX, 'Must be a 32-character hexadecimal string')
+    .describe('The 32-character hexadecimal trace ID')
 });
 
 export const CriticalTraceSpanSchema = z.object({
@@ -52,10 +59,25 @@ export const AnalyzeOtelTraceOutputSchema = z.object({
 
 // 3. search_traces_by_traceql
 export const SearchTracesByTraceqlInputSchema = z.object({
-  query: z.string().min(1),
-  limit: z.number().int().min(1).max(20).optional().default(5),
-  start: z.string().datetime({ offset: true }).optional(),
-  end: z.string().datetime({ offset: true }).optional()
+  query: z.string().min(1).describe('TraceQL query string'),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(20)
+    .optional()
+    .default(5)
+    .describe('Maximum traces to return (<= 20)'),
+  start: z
+    .string()
+    .datetime({ offset: true })
+    .optional()
+    .describe('Start time in ISO8601 format (optional)'),
+  end: z
+    .string()
+    .datetime({ offset: true })
+    .optional()
+    .describe('End time in ISO8601 format (optional)')
 });
 
 export const TraceqlSearchHitSchema = z.object({
@@ -71,10 +93,20 @@ export const SearchTracesByTraceqlOutputSchema = z.object({
 
 // 4. query_loki_logs
 export const QueryLokiLogsInputSchema = z.object({
-  logql: z.string().min(1),
-  start: z.string().datetime({ offset: true }),
-  end: z.string().datetime({ offset: true }),
-  limit: z.number().int().min(1).max(100).optional().default(50)
+  logql: z.string().min(1).describe('The LogQL query expression'),
+  start: z.string().datetime({ offset: true }).describe('Start time in ISO8601 format'),
+  end: z
+    .string()
+    .datetime({ offset: true })
+    .describe('End time in ISO8601 format (max window 24h)'),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .optional()
+    .default(50)
+    .describe('Maximum number of log lines (1-100)')
 });
 
 export const LokiLogEntrySchema = z.object({
@@ -91,10 +123,14 @@ export const QueryLokiLogsOutputSchema = z.object({
 
 // 5. inspect_git_deploy_diff
 export const InspectGitDeployDiffInputSchema = z.object({
-  base_ref: z.string().min(1),
-  head_ref: z.string().min(1),
-  service_path: z.string().optional().default('apps/target-app-demo'),
-  suspect_keyword: z.string().optional()
+  base_ref: z.string().min(1).describe('Base git reference or tag (e.g. v2.14.7)'),
+  head_ref: z.string().min(1).describe('Head git reference or tag (e.g. v2.14.8)'),
+  service_path: z
+    .string()
+    .optional()
+    .default('apps/target-app-demo')
+    .describe('Path prefix filter (e.g. apps/target-app-demo)'),
+  suspect_keyword: z.string().optional().describe('Keyword or filename to target suspect file')
 });
 
 export const InspectGitDeployDiffOutputSchema = z.object({
@@ -105,18 +141,19 @@ export const InspectGitDeployDiffOutputSchema = z.object({
   currentBlobSha: z.string(),
   truncatedPatch: z.string().max(1500),
   suspectFileContent: z.string().optional(),
+  baselineFileContent: z.string().optional(),
   finops: FinOpsMetricsSchema
 });
 
 // 6. create_remediation_pr
 export const CreateRemediationPrInputSchema = z.object({
-  incident_id: z.string().min(1),
-  file_path: z.string().min(1),
-  patched_content: z.string().min(1),
-  blob_sha: z.string().optional(),
-  title: z.string().min(1),
-  rca_markdown: z.string(),
-  reasoning_source: ReasoningSourceSchema
+  incident_id: z.string().min(1).describe('Identifier of the incident'),
+  file_path: z.string().min(1).describe('Target file path to patch'),
+  patched_content: z.string().min(1).describe('Full patched content'),
+  blob_sha: z.string().optional().describe('Current blob SHA of file'),
+  title: z.string().min(1).describe('Pull Request title'),
+  rca_markdown: z.string().describe('RCA summary in markdown'),
+  reasoning_source: ReasoningSourceSchema.describe('Reasoning source')
 });
 
 export const CreateRemediationPrOutputSchema = z.object({
@@ -149,10 +186,10 @@ export const SendPostMortemResendOutputSchema = z.object({
 
 // 8. annotate_grafana_incident
 export const AnnotateGrafanaIncidentInputSchema = z.object({
-  time: z.number().int().optional(),
-  text: z.string().min(1),
-  tags: z.array(z.string()).optional(),
-  pull_request_url: z.string().url().optional()
+  time: z.number().int().optional().describe('Epoch ms timestamp'),
+  text: z.string().min(1).describe('Annotation message text'),
+  tags: z.array(z.string()).optional().describe('Additional tags'),
+  pull_request_url: z.string().url().optional().describe('Remediation PR URL')
 });
 
 export const AnnotateGrafanaIncidentOutputSchema = z.object({
@@ -176,3 +213,13 @@ export type SendPostMortemResendInput = z.infer<typeof SendPostMortemResendInput
 export type SendPostMortemResendOutput = z.infer<typeof SendPostMortemResendOutputSchema>;
 export type AnnotateGrafanaIncidentInput = z.infer<typeof AnnotateGrafanaIncidentInputSchema>;
 export type AnnotateGrafanaIncidentOutput = z.infer<typeof AnnotateGrafanaIncidentOutputSchema>;
+
+/** What a caller sends to each tool: defaulted fields are optional. The single definition of every tool input. */
+export type ExecutePromqlRangeRequest = z.input<typeof ExecutePromqlRangeInputSchema>;
+export type AnalyzeOtelTraceRequest = z.input<typeof AnalyzeOtelTraceInputSchema>;
+export type SearchTracesByTraceqlRequest = z.input<typeof SearchTracesByTraceqlInputSchema>;
+export type QueryLokiLogsRequest = z.input<typeof QueryLokiLogsInputSchema>;
+export type InspectGitDeployDiffRequest = z.input<typeof InspectGitDeployDiffInputSchema>;
+export type CreateRemediationPrRequest = z.input<typeof CreateRemediationPrInputSchema>;
+export type SendPostMortemResendRequest = z.input<typeof SendPostMortemResendInputSchema>;
+export type AnnotateGrafanaIncidentRequest = z.input<typeof AnnotateGrafanaIncidentInputSchema>;

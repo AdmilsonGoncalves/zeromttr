@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import nock from 'nock';
 import { getMcpDomainStatus } from '../../src/domain/mcp-domain-status.js';
-import { resolveLogLevel } from '../../src/transport/logger.js';
+import { redactLogArguments, resolveLogLevel } from '../../src/transport/logger.js';
 import { checkMcpApplicationHealth } from '../../src/application/check-mcp-health.js';
 import { GrafanaAnnotationsHttpAdapter } from '../../src/adapters/grafana-annotations.http.js';
 import { ResendHttpAdapter } from '../../src/adapters/resend.http.js';
@@ -133,5 +133,21 @@ describe('resolveLogLevel', () => {
     ['an unknown level', 'warning', 'info']
   ])('should resolve %s to a level pino accepts', (_label, raw, expected) => {
     expect(resolveLogLevel(raw)).toBe(expected);
+  });
+});
+
+describe('redactLogArguments', () => {
+  it('should mask credentials in string arguments and leave other arguments untouched', () => {
+    const fields = { incidentId: 'inc-1' };
+
+    const [first, second, third] = redactLogArguments([
+      fields,
+      'GitHub rejected GITHUB_TOKEN=ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123 for oncall@example.com',
+      42
+    ]);
+
+    expect(first).toBe(fields);
+    expect(second).toBe('GitHub rejected GITHUB_TOKEN=[REDACTED] for [REDACTED_EMAIL]');
+    expect(third).toBe(42);
   });
 });

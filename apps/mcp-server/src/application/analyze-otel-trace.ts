@@ -1,9 +1,8 @@
+import type { AnalyzeOtelTraceRequest } from '@zeromttr/contracts';
 import type { TracesPort } from '../ports/traces.port.js';
 import { SpanAnalyzer, type RawSpan } from '../domain/span-analysis.js';
 
-export interface AnalyzeOtelTraceInput {
-  trace_id: string;
-}
+export type AnalyzeOtelTraceInput = AnalyzeOtelTraceRequest;
 
 export interface AnalyzeOtelTraceOutput {
   trace_id: string;

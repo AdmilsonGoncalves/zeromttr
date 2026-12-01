@@ -5,9 +5,21 @@ import { IncidentEventType } from '../domain/incident-enums.js';
 import type { EventBroadcasterPort } from '../ports/event-broadcaster.port.js';
 
 /**
+ * Accepts the HTTP response of a dashboard that subscribes to the event stream.
+ */
+export interface SseConnectionHandler {
+  handleConnection(req: Request, res: Response): void;
+}
+
+/**
+ * What the HTTP layer needs from the event stream: publishing events and accepting subscribers.
+ */
+export type SseHub = EventBroadcasterPort & SseConnectionHandler;
+
+/**
  * Server-Sent Events hub broadcasting real-time incident lifecycle updates and heartbeats to dashboards.
  */
-export class SseEventBroadcaster implements EventBroadcasterPort {
+export class SseEventBroadcaster implements SseHub {
   private readonly clients = new Set<Response>();
   private readonly heartbeatTimer: NodeJS.Timeout;
 

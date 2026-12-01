@@ -129,7 +129,7 @@ export class GithubInspectorHttpAdapter implements RepoInspectorPort {
       suspectFileItem = filesChanged[0];
     }
 
-    let suspectFileResult: { path: string; blob_sha: string; content: string } | undefined;
+    let suspectFileResult: DeployDiffBundle['suspect_file'];
 
     if (suspectFileItem) {
       const encodedPath = suspectFileItem.filename.split('/').map(encodeURIComponent).join('/');
@@ -174,12 +174,54 @@ export class GithubInspectorHttpAdapter implements RepoInspectorPort {
     const compactedBytes = Buffer.byteLength(JSON.stringify(bundleWithoutFinops), 'utf-8');
     const finops = calculateFinOps(rawBytesFetched, compactedBytes);
 
+    // The healthy version feeds the orchestrator's deterministic fallback only and is never sent to an LLM, so it is
+    // attached after, and counted in neither side of, the FinOps figures
+    const baselineContent = suspectFileResult
+      ? await this.fetchFileAtRef(suspectFileResult.path, req.base_ref)
+      : undefined;
+
     return {
       ...bundleWithoutFinops,
+      suspect_file:
+        suspectFileResult && baselineContent
+          ? { ...suspectFileResult, baseline_content: baselineContent }
+          : suspectFileResult,
       raw_bytes_fetched: finops.raw_bytes_fetched,
       compacted_bytes_sent_to_llm: finops.compacted_bytes_sent_to_llm,
       payload_reduction_percent: finops.payload_reduction_percent,
       estimated_tokens_saved: finops.estimated_tokens_saved
     };
+  }
+
+  /**
+   * Reads a whole file at a Git ref, returning undefined when it does not exist there or the lookup fails.
+   */
+  private async fetchFileAtRef(filePath: string, ref: string): Promise<string | undefined> {
+    const encodedPath = filePath.split('/').map(encodeURIComponent).join('/');
+    const contentsUrl = buildUrl(
+      this.baseUrl,
+      `/repos/${this.config.repo}/contents/${encodedPath}`,
+      {
+        ref
+      }
+    );
+    try {
+      const res = await fetch(contentsUrl, {
+        signal: outboundTimeoutSignal(this.config.timeoutMs),
+        headers: this.getHeaders()
+      });
+      if (!isHttpSuccess(res.status)) {
+        return undefined;
+      }
+      const data = safeJsonParse<{ content?: string }>(await res.text());
+      if (!data?.content) {
+        return undefined;
+      }
+      // Not capped like the suspect file: the baseline never reaches an LLM prompt and the fallback restores it as a
+      // whole file, so a cut copy would become a broken patch
+      return Buffer.from(data.content, 'base64').toString('utf-8');
+    } catch {
+      return undefined;
+    }
   }
 }

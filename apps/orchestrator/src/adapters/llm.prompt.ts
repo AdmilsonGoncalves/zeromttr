@@ -1,4 +1,5 @@
 import { RcaAndPatchSynthesisSchema } from '@zeromttr/contracts';
+import { z } from 'zod';
 import { isNonEmptyString, parseNumber, safeJsonParse } from '@zeromttr/utils';
 import { ReasoningProvider } from '../domain/incident-enums.js';
 import { PiiPromptGuard } from '../domain/pii-prompt-guard.js';
@@ -23,46 +24,32 @@ Strict security and coding rules:
 - Never invent dependencies or alter public method signatures.
 - You must respond strictly in structured JSON matching the requested schema.`;
 
-// Standard JSON Schema used by OpenAI-compatible json_schema and Anthropic tool input_schema
-export const RCA_SYNTHESIS_JSON_SCHEMA = {
-  type: 'object',
-  properties: {
-    summary: {
-      type: 'string',
-      description: 'Executive summary of the incident in 1 paragraph'
-    },
-    rootCause: {
-      type: 'string',
-      description: 'Detailed technical explanation of the root cause found in the code'
-    },
-    evidenceRefs: {
-      type: 'array',
-      items: { type: 'string' },
-      description: 'List of evidence references'
-    },
-    suspectFilePath: {
-      type: 'string',
-      description: 'Path of the remediated file'
-    },
-    patchedContent: {
-      type: 'string',
-      description: 'Complete content of the fixed file ready to commit'
-    },
-    explanation: {
-      type: 'string',
-      description: 'Explanation of the change made in the patch and how it resolves the incident'
-    }
-  },
-  required: [
-    'summary',
-    'rootCause',
-    'evidenceRefs',
-    'suspectFilePath',
-    'patchedContent',
-    'explanation'
-  ],
-  additionalProperties: false
-} as const;
+/**
+ * Strips `minLength` from a derived JSON Schema: providers' strict structured-output modes do not accept it, while the
+ * Zod schema keeps enforcing non-empty strings when the answer is parsed.
+ */
+function withoutMinLength(node: unknown): unknown {
+  if (Array.isArray(node)) {
+    return node.map(withoutMinLength);
+  }
+  if (node !== null && typeof node === 'object') {
+    return Object.fromEntries(
+      Object.entries(node)
+        .filter(([key]) => key !== 'minLength')
+        .map(([key, value]) => [key, withoutMinLength(value)])
+    );
+  }
+  return node;
+}
+
+// Standard JSON Schema used by OpenAI-compatible json_schema and Anthropic tool input_schema, derived from the same
+// Zod schema that validates the answer so the contract has a single definition
+export const RCA_SYNTHESIS_JSON_SCHEMA = (() => {
+  const { $schema: _draft, ...jsonSchema } = z.toJSONSchema(RcaAndPatchSynthesisSchema, {
+    io: 'output'
+  });
+  return withoutMinLength(jsonSchema) as Record<string, unknown>;
+})();
 
 export interface LlmCommonAdapterOptions {
   systemInstruction?: string;
@@ -150,7 +137,9 @@ export function buildSynthesisPrompt(evidence: CollectedEvidence): string {
     ...evidence,
     gitDiff: {
       ...evidence.gitDiff,
-      suspectFileContent: undefined
+      suspectFileContent: undefined,
+      // Only the deterministic fallback restores from the healthy file; an LLM gets the diff instead
+      baselineFileContent: undefined
     }
   };
 

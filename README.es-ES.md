@@ -197,6 +197,8 @@ pnpm run check:workspace
 docker compose up -d --build
 ```
 
+> **Antes de iniciar la pila:** `.env.prod.template` incluye secretos de ejemplo para que el archivo valide. Reemplaza cada valor `change-me-*` (`MCP_AUTH_TOKEN`, `GRAFANA_WEBHOOK_TOKEN`, `DASHBOARD_API_TOKEN`, `SETTINGS_ADMIN_TOKEN` y `DECISION_HMAC_SECRET`) por valores aleatorios propios, por ejemplo `openssl rand -hex 32`, y mantén los tres primeros distintos. El orquestador se niega a iniciar si esos tres tokens se repiten, pero no comprueba si siguen siendo los valores de ejemplo.
+
 Endpoints locales:
 
 - **War Room Dashboard:** [http://localhost:4200](http://localhost:4200)

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GeminiReasoningAdapter } from '../../../src/adapters/llm.gemini.js';
+import { GeminiReasoningAdapter, RCA_SYNTHESIS_SCHEMA } from '../../../src/adapters/llm.gemini.js';
 import type { CollectedEvidence } from '../../../src/ports/reasoning.port.js';
 
 const mockGenerateContent = vi.fn();
@@ -235,5 +235,46 @@ describe('GeminiReasoningAdapter', () => {
     await expect(adapter.synthesizeRcaAndPatch(sampleEvidence)).rejects.toThrow(
       'Gemini generateContent timed out after 15ms'
     );
+  });
+});
+
+describe('RCA_SYNTHESIS_SCHEMA', () => {
+  it('should keep the exact response schema Gemini received before it was derived', () => {
+    expect(RCA_SYNTHESIS_SCHEMA).toEqual({
+      type: 'OBJECT',
+      properties: {
+        summary: {
+          type: 'STRING',
+          description: 'Executive summary of the incident in 1 paragraph'
+        },
+        rootCause: {
+          type: 'STRING',
+          description: 'Detailed technical explanation of the root cause found in the code'
+        },
+        evidenceRefs: {
+          type: 'ARRAY',
+          items: { type: 'STRING' },
+          description: 'List of evidence references'
+        },
+        suspectFilePath: { type: 'STRING', description: 'Path of the remediated file' },
+        patchedContent: {
+          type: 'STRING',
+          description: 'Complete content of the fixed file ready to commit'
+        },
+        explanation: {
+          type: 'STRING',
+          description:
+            'Explanation of the change made in the patch and how it resolves the incident'
+        }
+      },
+      required: [
+        'summary',
+        'rootCause',
+        'evidenceRefs',
+        'suspectFilePath',
+        'patchedContent',
+        'explanation'
+      ]
+    });
   });
 });

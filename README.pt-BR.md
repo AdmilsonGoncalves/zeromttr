@@ -197,6 +197,8 @@ pnpm run check:workspace
 docker compose up -d --build
 ```
 
+> **Antes de subir a stack:** o `.env.prod.template` traz segredos de exemplo para que o arquivo valide. Troque todo valor `change-me-*` (`MCP_AUTH_TOKEN`, `GRAFANA_WEBHOOK_TOKEN`, `DASHBOARD_API_TOKEN`, `SETTINGS_ADMIN_TOKEN` e `DECISION_HMAC_SECRET`) por valores aleatórios seus, por exemplo `openssl rand -hex 32`, e mantenha os três primeiros distintos. O orquestrador recusa iniciar se esses três tokens se repetirem, mas não verifica se ainda são os valores de exemplo.
+
 Endpoints locais:
 
 - **War Room Dashboard:** [http://localhost:4200](http://localhost:4200)

@@ -16,7 +16,7 @@ import type { RecordDecision } from '../application/record-decision.js';
 import { createInitialIncident } from '../application/create-initial-incident.js';
 import { createGrafanaAuthMiddleware, createDashboardAuthMiddleware } from './auth.js';
 import { registerApiRateLimits } from './rate-limit.js';
-import { SseEventBroadcaster } from './events.sse.js';
+import { SseEventBroadcaster, type SseHub } from './events.sse.js';
 import { createWebhookRouter } from './webhook.controller.js';
 import { createApiRouter } from './api.controller.js';
 import { createDecisionRouter } from './decision.controller.js';
@@ -32,7 +32,7 @@ export interface AppDependencies {
   handleAlert: HandleAlert;
   orchestratorWorkflow: OrchestratorWorkflow;
   recordDecision: RecordDecision;
-  broadcaster?: SseEventBroadcaster;
+  broadcaster?: SseHub;
   grafanaWebhookToken?: string;
   dashboardApiToken?: string;
   demoRouter?: Router | PluggableRouterFactory;

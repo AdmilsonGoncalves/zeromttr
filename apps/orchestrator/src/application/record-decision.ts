@@ -8,7 +8,7 @@ import type { Clock } from '../ports/clock.port.js';
 import type { EventBroadcasterPort } from '../ports/event-broadcaster.port.js';
 import type { IncidentRepository } from '../ports/incident-repository.port.js';
 import type { LoggerPort } from '../ports/logger.port.js';
-import type { ToolsPort } from '../ports/tools.port.js';
+import type { AnnotationToolsPort } from '../ports/tools.port.js';
 import {
   applyIncidentDecision,
   IncidentAlreadyResolvedError,
@@ -30,7 +30,7 @@ export type OnApprovedRetryHook = (incident: Incident) => Promise<boolean> | boo
 export class RecordDecision {
   public constructor(
     private readonly repository: IncidentRepository,
-    private readonly tools: ToolsPort,
+    private readonly tools: AnnotationToolsPort,
     private readonly clock: Clock,
     private readonly broadcaster: EventBroadcasterPort,
     private readonly hmacSecret: string,

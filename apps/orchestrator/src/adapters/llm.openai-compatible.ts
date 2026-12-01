@@ -5,24 +5,17 @@ import {
   LlmProvider,
   type OpenAiResponseFormatMode
 } from '../domain/llm-provider.js';
-import type {
-  CollectedEvidence,
-  RcaAndPatchSynthesis,
-  ReasoningPort
-} from '../ports/reasoning.port.js';
+import type { RcaAndPatchSynthesis } from '../ports/reasoning.port.js';
+import { BaseReasoningAdapter } from './llm.base.js';
 import { postJsonWithTimeout, resolveProviderEndpoint } from './llm.http.js';
 import {
   DEFAULT_LLM_MAX_OUTPUT_TOKENS,
   DEFAULT_LLM_TEMPERATURE,
-  LLM_SYSTEM_INSTRUCTION,
   RCA_SYNTHESIS_JSON_SCHEMA,
-  buildAuditedSynthesisPrompt,
   buildJsonObjectSystemInstruction,
-  executeWithRetryAndFallback,
   isUnconfiguredApiKey,
   parseAndValidateSynthesisJson,
   resolveFallbackModelName,
-  resolveLlmTimeoutMs,
   type LlmCommonAdapterOptions
 } from './llm.prompt.js';
 
@@ -83,37 +76,34 @@ function resolveProviderPreset(providerName: string) {
  * Reasoning adapter for OpenAI-compatible Chat Completions APIs
  * (OpenAI, OpenRouter, Groq, DeepSeek, Ollama, vLLM, and custom gateways).
  */
-export class OpenAiCompatibleReasoningAdapter implements ReasoningPort {
-  private readonly apiKey: string;
-  private readonly modelName: string;
-  private readonly fallbackModelName: string;
+export class OpenAiCompatibleReasoningAdapter extends BaseReasoningAdapter<string> {
   private readonly baseUrl: string;
   private readonly providerName: string;
   private readonly requireApiKey: boolean;
   private readonly responseFormat: OpenAiResponseFormatMode;
-  private readonly systemInstruction: string;
-  private readonly maxRetries: number;
-  private readonly retryDelayMs: number;
-  private readonly timeoutMs?: number;
   private readonly extraHeaders: Record<string, string>;
-  private readonly getModels?: () => { modelName: string; fallbackModelName: string };
 
   public constructor(
     apiKey?: string,
     modelName?: string,
     options: OpenAiCompatibleAdapterOptions = {}
   ) {
-    this.providerName = options.providerName?.trim() || LlmProvider.OPENAI_COMPATIBLE;
-    const preset = resolveProviderPreset(this.providerName);
-
-    this.apiKey =
-      apiKey !== undefined ? apiKey.trim() : resolveFirstNonEmpty(process.env.LLM_API_KEY);
-    this.modelName = resolveFirstNonEmpty(modelName, process.env.LLM_MODEL, preset.primaryModel);
-    this.fallbackModelName = resolveFallbackModelName(
-      options.fallbackModelName,
-      process.env.LLM_FALLBACK_MODEL,
-      preset.fallbackModel
+    const providerName = options.providerName?.trim() || LlmProvider.OPENAI_COMPATIBLE;
+    const preset = resolveProviderPreset(providerName);
+    super(
+      {
+        apiKey:
+          apiKey !== undefined ? apiKey.trim() : resolveFirstNonEmpty(process.env.LLM_API_KEY),
+        modelName: resolveFirstNonEmpty(modelName, process.env.LLM_MODEL, preset.primaryModel),
+        fallbackModelName: resolveFallbackModelName(
+          options.fallbackModelName,
+          process.env.LLM_FALLBACK_MODEL,
+          preset.fallbackModel
+        )
+      },
+      options
     );
+    this.providerName = providerName;
     this.baseUrl = resolveFirstNonEmpty(
       options.baseUrl,
       process.env.LLM_BASE_URL,
@@ -122,15 +112,21 @@ export class OpenAiCompatibleReasoningAdapter implements ReasoningPort {
     );
     this.requireApiKey = options.requireApiKey ?? preset.requireApiKey;
     this.responseFormat = options.responseFormat ?? preset.responseFormat ?? 'json_schema';
-    this.systemInstruction = options.systemInstruction ?? LLM_SYSTEM_INSTRUCTION;
-    this.maxRetries = options.maxRetries ?? 1;
-    this.retryDelayMs = options.retryDelayMs ?? 1_000;
-    this.timeoutMs = options.timeoutMs;
     this.extraHeaders = options.extraHeaders ?? {};
-    this.getModels = options.getModels;
   }
 
-  private async invokeModelWithTimeout(
+  protected get failureMessage(): string {
+    return `LLM synthesis failed for provider '${this.providerName}'`;
+  }
+
+  protected prepare(): string {
+    if (this.requireApiKey && isUnconfiguredApiKey(this.apiKey)) {
+      throw new Error(`LLM API key is not configured for provider '${this.providerName}'`);
+    }
+    return resolveProviderEndpoint(this.baseUrl, '/chat/completions');
+  }
+
+  protected async invokeModel(
     endpoint: string,
     model: string,
     prompt: string,
@@ -182,31 +178,5 @@ export class OpenAiCompatibleReasoningAdapter implements ReasoningPort {
 
     const messageText = extractMessageText(parsedBody);
     return parseAndValidateSynthesisJson(messageText, this.providerName);
-  }
-
-  /**
-   * Calls an OpenAI-compatible `/chat/completions` endpoint with structured JSON output,
-   * fail-closed PII guard, timeout enforcement, retry, and fallback model handling.
-   */
-  public async synthesizeRcaAndPatch(evidence: CollectedEvidence): Promise<RcaAndPatchSynthesis> {
-    if (this.requireApiKey && isUnconfiguredApiKey(this.apiKey)) {
-      throw new Error(`LLM API key is not configured for provider '${this.providerName}'`);
-    }
-
-    const endpoint = resolveProviderEndpoint(this.baseUrl, '/chat/completions');
-    const prompt = buildAuditedSynthesisPrompt(evidence);
-    const timeoutMs = resolveLlmTimeoutMs(this.timeoutMs);
-    const dynamicModels = this.getModels?.();
-    const primaryModel = dynamicModels?.modelName || this.modelName;
-    const fallbackModel = dynamicModels?.fallbackModelName || this.fallbackModelName;
-
-    return executeWithRetryAndFallback({
-      primaryModel,
-      fallbackModel,
-      maxRetries: this.maxRetries,
-      retryDelayMs: this.retryDelayMs,
-      invoke: (model) => this.invokeModelWithTimeout(endpoint, model, prompt, timeoutMs),
-      fallbackErrorMessage: `LLM synthesis failed for provider '${this.providerName}'`
-    });
   }
 }

@@ -67,6 +67,15 @@ export default tseslint.config(
             }
           ]
         }
+      ],
+      'no-restricted-properties': [
+        'error',
+        {
+          object: 'process',
+          property: 'env',
+          message:
+            'Hexagonal boundary violation: domain and application layers receive configuration through parameters; only the composition root and adapters read process.env.'
+        }
       ]
     }
   }

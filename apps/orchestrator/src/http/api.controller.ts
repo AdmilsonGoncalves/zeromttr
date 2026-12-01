@@ -3,7 +3,7 @@ import { isArray, isObject, omit, safeJsonParse, toErrorMessage } from '@zeromtt
 import { HTTP_STATUS } from '@zeromttr/utils/http';
 import type { IncidentRepository } from '../ports/incident-repository.port.js';
 import type { TargetStatusPort } from '../ports/target-status.port.js';
-import type { SseEventBroadcaster } from './events.sse.js';
+import type { SseConnectionHandler } from './events.sse.js';
 
 /**
  * Mounts protected dashboard API routes (`/events`, `/incidents`, `/incidents/:id`, `/target/status`).
@@ -11,7 +11,7 @@ import type { SseEventBroadcaster } from './events.sse.js';
 export function createApiRouter(
   repository: IncidentRepository,
   targetStatusPort: TargetStatusPort,
-  broadcaster: SseEventBroadcaster,
+  broadcaster: SseConnectionHandler,
   dashboardAuthMiddleware: (req: Request, res: Response, next: () => void) => void
 ): Router {
   const router = Router();

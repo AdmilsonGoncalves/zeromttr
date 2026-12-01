@@ -451,6 +451,10 @@ export class McpClientAdapter implements ToolsPort {
 
     const currentBlobSha = firstNonEmptyString(raw.currentBlobSha, suspectFile?.blob_sha);
     const suspectFileContent = firstNonEmptyString(raw.suspectFileContent, suspectFile?.content);
+    const baselineFileContent = firstNonEmptyString(
+      raw.baselineFileContent,
+      suspectFile?.baseline_content
+    );
 
     let truncatedPatch = isNonEmptyString(raw.truncatedPatch) ? raw.truncatedPatch : '';
     if (!truncatedPatch && filesChanged.length > 0) {
@@ -468,7 +472,8 @@ export class McpClientAdapter implements ToolsPort {
       currentBlobSha,
       truncatedPatch,
       finops,
-      suspectFileContent
+      suspectFileContent,
+      baselineFileContent: baselineFileContent || undefined
     };
   }
 

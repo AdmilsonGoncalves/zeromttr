@@ -1,2 +1,5 @@
 # Synthetic fixture in the redaction tests (MY_API_KEY=abc123), not a real credential
 66e3d2293f0b560e1b7a46d099db5c829450fad5:libs/utils/test/unit/error.utils.spec.ts:generic-api-key:54
+# Same synthetic fixtures, now in the extracted redaction tests (MY_API_KEY=abc123, fake GITHUB_TOKEN), not real credentials
+e732011b1d69b391995bf8e8ed2be38a60579d09:apps/mcp-server/test/unit/foundation.spec.ts:generic-api-key:145
+e732011b1d69b391995bf8e8ed2be38a60579d09:libs/utils/test/unit/redact.utils.spec.ts:generic-api-key:34

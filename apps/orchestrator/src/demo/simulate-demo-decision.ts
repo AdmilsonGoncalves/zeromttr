@@ -4,7 +4,7 @@ import { Incident, type IncidentDecisionAction } from '../domain/incident.js';
 import type { EventBroadcasterPort } from '../ports/event-broadcaster.port.js';
 import type { IncidentRepository } from '../ports/incident-repository.port.js';
 import type { LoggerPort } from '../ports/logger.port.js';
-import type { ToolsPort } from '../ports/tools.port.js';
+import type { AnnotationToolsPort } from '../ports/tools.port.js';
 
 /**
  * Demo use case recording interactive dashboard decisions without requiring email HMAC links.
@@ -12,7 +12,7 @@ import type { ToolsPort } from '../ports/tools.port.js';
 export class SimulateDemoDecision {
   public constructor(
     private readonly repository: IncidentRepository,
-    private readonly tools: ToolsPort,
+    private readonly tools: AnnotationToolsPort,
     private readonly broadcaster: EventBroadcasterPort,
     private readonly logger?: LoggerPort
   ) {}

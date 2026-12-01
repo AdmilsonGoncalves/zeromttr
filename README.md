@@ -199,6 +199,8 @@ pnpm run check:workspace
 docker compose up -d --build
 ```
 
+> **Before starting the stack:** `.env.prod.template` ships placeholder secrets so that the file validates. Replace every `change-me-*` value (`MCP_AUTH_TOKEN`, `GRAFANA_WEBHOOK_TOKEN`, `DASHBOARD_API_TOKEN`, `SETTINGS_ADMIN_TOKEN` and `DECISION_HMAC_SECRET`) with your own random values, for example `openssl rand -hex 32`, and keep the first three distinct. The orchestrator refuses to start if those three tokens repeat, but it does not check for the placeholders.
+
 Local endpoints:
 
 - **War Room Dashboard:** [http://localhost:4200](http://localhost:4200)

@@ -1,14 +1,6 @@
-import type { ReasoningSource } from '@zeromttr/contracts';
+import type { CreateRemediationPrRequest } from '@zeromttr/contracts';
 
-export interface RemediationPrRequest {
-  incident_id: string;
-  file_path: string;
-  patched_content: string;
-  blob_sha?: string;
-  title: string;
-  rca_markdown: string;
-  reasoning_source: ReasoningSource;
-}
+export type RemediationPrRequest = CreateRemediationPrRequest;
 
 export interface RemediationPrReceipt {
   branchName: string;

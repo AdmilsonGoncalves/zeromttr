@@ -1,4 +1,11 @@
-import { isArray, isObject, isString, nowIso } from '@zeromttr/utils';
+import {
+  isArray,
+  isObject,
+  isSensitiveFieldName,
+  isString,
+  nowIso,
+  redactSecrets
+} from '@zeromttr/utils';
 import { LogLevel } from '../domain/log-enums.js';
 import type { LogContext, LoggerPort } from '../ports/logger.port.js';
 
@@ -9,23 +16,18 @@ const LOG_LEVEL_WEIGHT: Record<LogLevel, number> = {
   [LogLevel.ERROR]: 40
 };
 
-const SENSITIVE_KEYS = new Set([
-  'sig',
-  'approvesig',
-  'rejectsig',
-  'token',
-  'secret',
-  'apikey',
-  'authorization',
-  'password'
-]);
-
 const REDACTED_VALUE = '[REDACTED]';
 
+// A query value runs to the next `&` or whitespace, whatever it contains: a secret may hold quotes, commas or braces, so
+// no character in it can be told apart from the end of a surrounding field. It runs only after the shared redaction, which
+// has already masked the credential fields that may follow it (`"authorization":...`, `Bearer ...`) and the quoted
+// values it leaves alone here. At worst this masks a neighbouring field too, never less than the secret.
+const QUERY_SECRET_VALUE =
+  /([#&?](?:sig|approveSig|rejectSig|token|apiKey|secret)=)(?!["'])[^&\s]+/gi;
+
 function sanitizeLogString(value: string): string {
-  return value
-    .replace(/\bBearer\s+\S+/gi, 'Bearer [REDACTED]')
-    .replace(/([#&?](?:sig|approveSig|rejectSig|token|apiKey|secret)=)[^&\s]+/gi, '$1[REDACTED]');
+  const redacted = redactSecrets(value, { collapseWhitespace: false });
+  return redacted.replace(QUERY_SECRET_VALUE, '$1[REDACTED]');
 }
 
 function resolveMinLevel(rawLevel?: string): LogLevel {
@@ -54,7 +56,7 @@ function redactValue(value: unknown, seen = new WeakSet<object>()): unknown {
     seen.add(value);
     const sanitized: Record<string, unknown> = {};
     for (const [key, entryValue] of Object.entries(value)) {
-      if (SENSITIVE_KEYS.has(key.toLowerCase())) {
+      if (isSensitiveFieldName(key)) {
         sanitized[key] = REDACTED_VALUE;
       } else {
         sanitized[key] = redactValue(entryValue, seen);

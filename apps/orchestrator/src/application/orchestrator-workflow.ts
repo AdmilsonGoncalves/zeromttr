@@ -1,7 +1,6 @@
 import type { SystemSettings } from '@zeromttr/contracts';
 import { toSafeErrorMessage } from '@zeromttr/utils';
 import {
-  IncidentEventType,
   OrchestratorDefault,
   TargetHealthStatus,
   TransitionReason
@@ -14,6 +13,7 @@ import type { InvestigateIncident } from './investigate-incident.js';
 import type { EnrichWithDeployDiff } from './enrich-with-deploy-diff.js';
 import type { DispatchRemediation } from './dispatch-remediation.js';
 import type { NotifyOnCall } from './notify-on-call.js';
+import { broadcastTransition } from './broadcast-transition.js';
 
 /**
  * Workflow coordinator running the full incident FSM pipeline and transitioning failures to FAILED.
@@ -48,14 +48,12 @@ export class OrchestratorWorkflow {
           investigation.targetStatus?.previousHealthyVersion !== OrchestratorDefault.UNKNOWN &&
           investigation.targetStatus?.previousHealthyVersion) ||
         dynamicRefs?.targetBaseRef ||
-        process.env.TARGET_BASE_REF ||
         OrchestratorDefault.DEFAULT_BASE_REF;
       const headRef =
         (investigation.targetStatus?.status !== TargetHealthStatus.UNREACHABLE &&
           investigation.targetStatus?.version !== OrchestratorDefault.UNKNOWN &&
           investigation.targetStatus?.version) ||
         dynamicRefs?.targetHeadRef ||
-        process.env.TARGET_HEAD_REF ||
         OrchestratorDefault.DEFAULT_HEAD_REF;
 
       // Step 2: Git Deploy Diff Enrichment
@@ -92,7 +90,8 @@ export class OrchestratorWorkflow {
           authorLogin: diffOutput.authorLogin,
           suspectFilePath: diffOutput.suspectFilePath,
           patch: diffOutput.truncatedPatch,
-          suspectFileContent: diffOutput.suspectFileContent
+          suspectFileContent: diffOutput.suspectFileContent,
+          baselineFileContent: diffOutput.baselineFileContent
         },
         signals: {
           hasPromqlAnomaly: investigation.hasPromqlAnomaly,
@@ -120,13 +119,7 @@ export class OrchestratorWorkflow {
             toSafeErrorMessage(err, TransitionReason.PIPELINE_FAILED)
           );
           await this.repository.save(incident);
-          this.broadcaster.broadcast(IncidentEventType.TRANSITION, {
-            incidentId: incident.id,
-            from: transition.from,
-            to: transition.to,
-            at: transition.at,
-            reason: transition.reason
-          });
+          broadcastTransition(this.broadcaster, incident.id, transition);
         } catch {
           // Ignore secondary transition error
         }

@@ -6,10 +6,10 @@ import {
   TransitionReason
 } from '../domain/incident-enums.js';
 import { IncidentState } from '../domain/incident-state.js';
-import { resolveTargetRepoUrl } from '../domain/target-repo-url.js';
 import type { IncidentRepository } from '../ports/incident-repository.port.js';
-import type { ToolsPort, GitDeployDiffOutput } from '../ports/tools.port.js';
+import type { GitToolsPort, GitDeployDiffOutput } from '../ports/tools.port.js';
 import type { EventBroadcasterPort } from '../ports/event-broadcaster.port.js';
+import { broadcastTransition } from './broadcast-transition.js';
 
 export type DiffTargetSettings = Pick<
   SystemSettings,
@@ -22,11 +22,11 @@ export type DiffTargetSettings = Pick<
 export class EnrichWithDeployDiff {
   public constructor(
     private readonly repository: IncidentRepository,
-    private readonly tools: ToolsPort,
+    private readonly tools: GitToolsPort,
     private readonly broadcaster: EventBroadcasterPort,
-    private readonly servicePath: string = process.env.TARGET_SERVICE_PATH ||
-      'apps/target-app-demo',
-    private readonly getDiffSettings?: () => DiffTargetSettings
+    private readonly servicePath: string = 'apps/target-app-demo',
+    private readonly getDiffSettings?: () => DiffTargetSettings,
+    private readonly targetRepoUrl: string = ''
   ) {}
 
   /**
@@ -40,15 +40,9 @@ export class EnrichWithDeployDiff {
     const dynamicSettings = this.getDiffSettings?.();
     const resolvedServicePath = dynamicSettings?.targetServicePath || this.servicePath;
     const resolvedBaseRef =
-      baseRef ||
-      dynamicSettings?.targetBaseRef ||
-      process.env.TARGET_BASE_REF ||
-      OrchestratorDefault.DEFAULT_BASE_REF;
+      baseRef || dynamicSettings?.targetBaseRef || OrchestratorDefault.DEFAULT_BASE_REF;
     const resolvedHeadRef =
-      headRef ||
-      dynamicSettings?.targetHeadRef ||
-      process.env.TARGET_HEAD_REF ||
-      OrchestratorDefault.DEFAULT_HEAD_REF;
+      headRef || dynamicSettings?.targetHeadRef || OrchestratorDefault.DEFAULT_HEAD_REF;
 
     const incident = await this.repository.findById(incidentId);
     if (!incident) {
@@ -62,13 +56,7 @@ export class EnrichWithDeployDiff {
       );
       await this.repository.save(incident);
 
-      this.broadcaster.broadcast(IncidentEventType.TRANSITION, {
-        incidentId: incident.id,
-        from: transition.from,
-        to: transition.to,
-        at: transition.at,
-        reason: transition.reason
-      });
+      broadcastTransition(this.broadcaster, incident.id, transition);
     }
 
     const diffOutput = await this.tools.inspectGitDeployDiff({
@@ -86,7 +74,7 @@ export class EnrichWithDeployDiff {
 
     incident.docs = [
       {
-        url: resolveTargetRepoUrl(),
+        url: this.targetRepoUrl,
         title: `${incident.service} Deploy & Architecture Reference`,
         markdownExcerpt: `Deploy diff inspected for ${incident.service} (${resolvedBaseRef} -> ${resolvedHeadRef}) at ${resolvedServicePath}.`
       }
