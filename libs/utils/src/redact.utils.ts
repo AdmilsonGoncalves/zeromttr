@@ -40,9 +40,10 @@ export function redactSecrets(rawMessage: string, options: RedactSecretsOptions 
     )
     // Before the unquoted rule, which would otherwise consume only the word `Bearer` and expose the credential
     .replace(/\bBearer\s+[^\s"'},;]+/gi, 'Bearer [REDACTED]')
-    // Any other scheme of an Authorization header (Basic, Digest...), and a bare Basic credential in free text
+    // Any other scheme of an Authorization header (Basic, Digest...), whole: Digest carries several quoted, comma-separated
+    // parameters, so the credential runs to the end of the line. A bare Basic credential in free text follows
     .replace(
-      /((?<![A-Za-z0-9])authorization["']?\s*[=:]\s*)(?!Bearer\b)[A-Za-z]+\s+[^\s"'},;]+/gi,
+      /((?<![A-Za-z0-9])authorization["']?\s*[=:]\s*)(?!Bearer\b)[A-Za-z]+\s+[^\r\n]+/gi,
       '$1[REDACTED]'
     )
     .replace(/\bBasic\s+[A-Za-z0-9+/]{8,}={0,2}/g, 'Basic [REDACTED]')

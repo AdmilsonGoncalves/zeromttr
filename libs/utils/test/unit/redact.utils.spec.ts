@@ -14,6 +14,11 @@ describe('redactSecrets', () => {
       'Authorization: [REDACTED]'
     ],
     [
+      'an authorization header with a Digest credential of quoted parameters',
+      'Authorization: Digest username="user", response="deadbeef"',
+      'Authorization: [REDACTED]'
+    ],
+    [
       'a bare Basic credential',
       'proxy sent Basic dXNlcjpwYXNzd29yZA== upstream',
       'proxy sent Basic [REDACTED] upstream'
@@ -131,6 +136,14 @@ describe('redactSecrets', () => {
 });
 
 describe('redactSecrets without whitespace collapsing', () => {
+  it('should keep a Digest credential from spilling past its line while sparing the next one', () => {
+    const input = 'Authorization: Digest username="user", response="deadbeef"\nretry in 5s';
+
+    expect(redactSecrets(input, { collapseWhitespace: false })).toBe(
+      'Authorization: [REDACTED]\nretry in 5s'
+    );
+  });
+
   it('should keep line breaks while still masking credentials and emails', () => {
     const input = 'first line\nAuthorization: Bearer abc123\n  indented oncall@example.com';
 
