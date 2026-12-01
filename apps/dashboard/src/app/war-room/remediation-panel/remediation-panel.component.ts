@@ -55,6 +55,10 @@ export class RemediationPanelComponent {
 
   @Input()
   set incident(value: IncidentDetail | null) {
+    // Updates of the same incident keep the options open; another incident (or none) must not inherit them
+    if (this.incidentSignal()?.id !== value?.id) {
+      this.closeDecision();
+    }
     this.incidentSignal.set(value);
   }
 
@@ -77,6 +81,10 @@ export class RemediationPanelComponent {
     this.isSimulatingDecisionSignal.set(value);
     if (value) {
       this.closeDecision();
+    } else if (this.restoreFocusWhenSettled) {
+      // The request settled (also on failure): the Decision button is back, so the keyboard user gets their place back
+      this.restoreFocusWhenSettled = false;
+      this.focusOnNextTick('[data-decision-trigger] button');
     }
   }
 
@@ -85,6 +93,8 @@ export class RemediationPanelComponent {
 
   /** Approve and reject live under one Decision button, which expands in place into the two options. */
   readonly isDecisionOpenSignal = signal<boolean>(false);
+
+  private restoreFocusWhenSettled = false;
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef, { optional: true });
 
@@ -100,7 +110,11 @@ export class RemediationPanelComponent {
   /** Swapping the buttons drops the focused element; focus is placed again once the new one is rendered. */
   private focusOnNextTick(selector: string): void {
     setTimeout(() => {
-      this.host?.nativeElement.querySelector<HTMLElement>(selector)?.focus();
+      const target = this.host?.nativeElement.querySelector<HTMLButtonElement>(selector);
+      // A disabled control cannot take focus (locked by Turnstile) and a removed one means the decision is over
+      if (target && !target.disabled) {
+        target.focus();
+      }
     }, 0);
   }
 
@@ -110,6 +124,7 @@ export class RemediationPanelComponent {
 
   chooseDecision(action: 'approve' | 'reject'): void {
     this.closeDecision();
+    this.restoreFocusWhenSettled = true;
     if (action === 'approve') {
       this.simulateDecision.emit();
       return;

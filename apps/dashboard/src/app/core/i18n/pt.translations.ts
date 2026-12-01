@@ -202,7 +202,7 @@ export const PT_TRANSLATIONS: TranslationDictionary = {
   tooltipSimulateDecision:
     'Registra a aprovação ou a rejeição do plantonista diretamente pelo painel (em produção, a confirmação exige o link HMAC enviado por e-mail).',
   tooltipSimulateBlockedDegraded:
-    'Alvo já degradado: o alerta do Grafana continua ativo e não dispara de novo. Use Restaurar Serviço e aguarde ~30s para simular outro incidente.',
+    'Alvo já degradado: o alerta do Grafana pode continuar ativo, e uma nova notificação pode atrasar até o intervalo de repetição configurado. Use Restaurar Serviço e aguarde ~30s para o alerta se encerrar antes de simular outro incidente.',
 
   // === Toasts & Notifications ===
   toastLiveKeyRequiredSummary: 'Chave Live inválida ou não informada',

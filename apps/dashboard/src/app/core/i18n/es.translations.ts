@@ -208,7 +208,7 @@ export const ES_TRANSLATIONS: TranslationDictionary = {
   tooltipSimulateDecision:
     'Registra la aprobación o el rechazo del ingeniero de guardia desde el panel (en producción, la confirmación requiere el enlace HMAC enviado por correo).',
   tooltipSimulateBlockedDegraded:
-    'Objetivo ya degradado: la alerta de Grafana sigue activa y no se dispara de nuevo. Use Restaurar Servicio y espere ~30s para simular otro incidente.',
+    'Objetivo ya degradado: la alerta de Grafana puede seguir activa, y una nueva notificación puede retrasarse hasta el intervalo de repetición configurado. Use Restaurar Servicio y espere ~30s para que la alerta se cierre antes de simular otro incidente.',
 
   // === Toasts & Notifications ===
   toastLiveKeyRequiredSummary: 'Clave Live inválida o no informada',

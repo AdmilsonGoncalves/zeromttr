@@ -199,7 +199,7 @@ export const EN_TRANSLATIONS: TranslationDictionary = {
   tooltipSimulateDecision:
     'Records the on-call approval or rejection directly from the dashboard (in production, confirmation requires the HMAC link sent by email).',
   tooltipSimulateBlockedDegraded:
-    'Target already degraded: the Grafana alert is still active and will not fire again. Use Restore Service and wait ~30s to simulate another incident.',
+    'Target already degraded: the Grafana alert may still be active, so a new notification can be delayed until the configured repeat interval. Use Restore Service and wait ~30s so the alert can clear before simulating another incident.',
 
   // === Toasts & Notifications ===
   toastLiveKeyRequiredSummary: 'Live key invalid or not provided',

@@ -237,6 +237,89 @@ describe('RemediationPanelComponent', () => {
     }
   });
 
+  it('should close the options when another incident, or none, replaces the one on screen, but not on an update of the same one', () => {
+    const first = JSON.parse(JSON.stringify(MOCK_INCIDENT));
+    const sameWithNewData = { ...first, updatedAt: '2030-01-01T00:00:00.000Z' };
+    const other = { ...JSON.parse(JSON.stringify(MOCK_INCIDENT)), id: 'inc-other' };
+    component.incident = first;
+
+    component.openDecision();
+    component.incident = sameWithNewData;
+    expect(component.isDecisionOpenSignal()).toBe(true);
+
+    component.incident = other;
+    expect(component.isDecisionOpenSignal()).toBe(false);
+
+    component.openDecision();
+    component.incident = null;
+    expect(component.isDecisionOpenSignal()).toBe(false);
+
+    component.openDecision();
+    component.incident = first;
+    expect(component.isDecisionOpenSignal()).toBe(false);
+  });
+
+  function createPanelWithHost(trigger: { disabled: boolean } | null) {
+    const focused: string[] = [];
+    const host = {
+      querySelector: (selector: string) =>
+        trigger ? { disabled: trigger.disabled, focus: () => focused.push(selector) } : null
+    };
+    const panel = createWithInjector(RemediationPanelComponent, [
+      { provide: I18nService, useValue: i18n },
+      { provide: ElementRef, useValue: new ElementRef(host) }
+    ]);
+    return { panel, focused };
+  }
+
+  it.each([
+    ['approve' as const, 'simulateDecision' as const],
+    ['reject' as const, 'simulateRejection' as const]
+  ])(
+    'should give focus back to the Decision button once a failed %s request settles',
+    (action, output) => {
+      vi.useFakeTimers();
+      try {
+        const { panel, focused } = createPanelWithHost({ disabled: false });
+        const emitted = vi.fn();
+        panel[output].subscribe(emitted);
+
+        panel.openDecision();
+        vi.runAllTimers();
+        focused.length = 0;
+
+        panel.chooseDecision(action);
+        panel.isSimulatingDecision = true;
+        vi.runAllTimers();
+        // Still in flight: the button is loading and disabled, nothing to focus yet
+        expect(focused).toEqual([]);
+
+        panel.isSimulatingDecision = false;
+        vi.runAllTimers();
+        expect(emitted).toHaveBeenCalledTimes(1);
+        expect(focused).toEqual(['[data-decision-trigger] button']);
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  it('should not move focus to a Decision button that is disabled or gone when the request settles', () => {
+    vi.useFakeTimers();
+    try {
+      for (const trigger of [{ disabled: true }, null]) {
+        const { panel, focused } = createPanelWithHost(trigger);
+        panel.chooseDecision('approve');
+        panel.isSimulatingDecision = true;
+        panel.isSimulatingDecision = false;
+        vi.runAllTimers();
+        expect(focused).toEqual([]);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('should not keep the options open once a decision is in flight or the human check is pending', () => {
     component.openDecision();
     component.isSimulatingDecision = true;
