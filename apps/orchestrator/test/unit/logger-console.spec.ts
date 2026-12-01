@@ -141,6 +141,25 @@ describe('ConsoleJsonLogger', () => {
     expect(parsed.message).not.toContain('top-secret');
   });
 
+  it.each([
+    ["GET /x?token=alpha',beta&keep=1", /alpha|beta/],
+    ["GET /x?token=alpha'}beta&keep=1", /alpha|beta/],
+    ['GET /x?token=alpha",beta&keep=1', /alpha|beta/],
+    ["GET /x?secret=alpha',beta;gamma&keep=1", /alpha|beta|gamma/]
+  ])(
+    'should mask the whole query value in %s when a quote is followed by a delimiter',
+    (message, leaked) => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const logger = new ConsoleJsonLogger(LogLevel.INFO);
+
+      logger.warn({ event: OrchestratorLogEvent.RESEND_NOTIFICATION_DEGRADED, message });
+
+      const parsed = JSON.parse(String(warnSpy.mock.calls[0][0]));
+      expect(parsed.message).not.toMatch(leaked);
+      expect(parsed.message).toContain('keep=1');
+    }
+  );
+
   it('should mask a whole query value that contains a double quote', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const logger = new ConsoleJsonLogger(LogLevel.INFO);

@@ -18,11 +18,12 @@ const LOG_LEVEL_WEIGHT: Record<LogLevel, number> = {
 
 const REDACTED_VALUE = '[REDACTED]';
 
-// A quote ends the value only when it closes a quoted field (followed by `,`, `:`, `}` or `]`): inside a JSON or
-// single-quoted message the value must not swallow the next field and its credential marker, while a quote inside the
-// secret itself stays part of the value.
+// A quote ends the value only when it closes a quoted field: followed by a closing `}` or `]` (itself followed by a
+// delimiter or the end), or by `,` and the next quoted key (`,"authorization":`). Inside a JSON or single-quoted message
+// the value then does not swallow the next field and its credential marker, while a quote inside the secret itself
+// (`alpha',beta`, `ab"}zz`) stays part of the value. When in doubt the mask runs on, which only over-masks.
 const QUERY_SECRET_VALUE =
-  /([#&?](?:sig|approveSig|rejectSig|token|apiKey|secret)=)(?!["'])(?:[^&\s"']|["'](?!\s*[,:}\]]))+/gi;
+  /([#&?](?:sig|approveSig|rejectSig|token|apiKey|secret)=)(?!["'])(?:[^&\s"']|["'](?!\s*(?:[}\]](?=[\s,}\]:]|$)|,\s*["'][\w.-]+["']\s*:)))+/gi;
 
 function sanitizeLogString(value: string): string {
   // A query value runs to the next `&` or whitespace, so mask it whole before the shared rules, which stop at `,` or
